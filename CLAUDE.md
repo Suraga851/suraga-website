@@ -60,6 +60,10 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+## 5. Loop Discipline
+
+For tasks that benefit from iteration, read `LOOPS.md` and use its bounded loop: define the target, make one focused change, verify, keep or revise, and repeat only until the success criteria are met.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
