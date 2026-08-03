@@ -311,8 +311,15 @@ const renderPage = (localeKey, locale) => {
     <link rel="icon" type="image/png" sizes="64x64" href="assets/images/favicon-64.png">
     <link rel="apple-touch-icon" href="assets/images/apple-touch-icon.png">
 
+    <!-- Apply saved/system theme before the stylesheet paints (prevents flash) -->
+    <script src="js/theme-bootstrap.js"></script>
+
     <!-- Main stylesheet -->
     <link rel="stylesheet" href="__ASSET_CSS__">
+
+    <noscript>
+        <style>.reveal-section, .reveal-on-scroll { opacity: 1 !important; transform: none !important; }</style>
+    </noscript>
 
     <!-- Structured Data -->
     <script type="application/ld+json">
@@ -399,7 +406,7 @@ ${mobileNavLinks(locale)}
                 <p class="hero-kicker">${escapeHtml(locale.hero.kicker)}</p>
                 <h1 class="hero-title">
                     ${escapeHtml(locale.hero.titlePrefix)} <span class="text-accent">
-                        <span data-typing="${escapeHtml(locale.hero.titleAccent)}" data-typing-speed="60" data-typing-delay="800" data-typing-cursor="true"></span>
+                        <span data-typing="${escapeHtml(locale.hero.titleAccent)}" data-typing-speed="60" data-typing-delay="800" data-typing-cursor="true">${escapeHtml(locale.hero.titleAccent)}</span>
                         <svg class="underline-svg" viewBox="0 0 200 12" preserveAspectRatio="none">
                             <path d="M0,8 Q50,0 100,8 T200,8" stroke="#0d9488" stroke-width="3" fill="none"
                                 class="underline-path" />

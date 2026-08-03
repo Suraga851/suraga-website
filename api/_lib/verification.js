@@ -212,6 +212,37 @@ export function getRequestPathname(req) {
     return new URL(req.url, `${proto}://${host}`).pathname;
 }
 
+/**
+ * CORS: mirror the Rust backend's allowlist. Only the configured frontend origin
+ * (FRONTEND_ORIGIN env, defaulting to the Vercel deployment) may call this API
+ * cross-origin. Same-origin requests are unaffected. Returns true when the
+ * request origin is allowed.
+ */
+const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || "https://suraga-website.vercel.app";
+
+export function applyCors(req, res) {
+    const origin = req.headers.origin;
+
+    if (origin && origin === FRONTEND_ORIGIN) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, x-api-key, Authorization");
+        res.setHeader("Access-Control-Max-Age", "86400");
+    }
+
+    return origin === FRONTEND_ORIGIN;
+}
+
+export function handlePreflight(req, res) {
+    if (req.method !== "OPTIONS") return false;
+
+    applyCors(req, res);
+    res.statusCode = 204;
+    res.end();
+    return true;
+}
+
 export async function readJsonBody(req) {
     if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
         return req.body;

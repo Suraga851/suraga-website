@@ -74,11 +74,11 @@ Use this workflow:
 `public/config.json` is generated at build time and currently exposes:
 ```json
 {
-  "contactEndpoint": "https://formsubmit.co/ajax/suragaelzibaer@gmail.com"
+  "contactEndpoint": "/api/contact"
 }
 ```
 
-The page also carries a `data-contact-endpoint` fallback on `<body>`.
+The page also carries a `data-contact-endpoint` fallback on `<body>`. Contact form submissions are sent to the Vercel `/api/contact` function, which delivers the email via Resend. Set `RESEND_API_KEY` in Vercel; without it the form fails on production deployments.
 
 ## Deployment
 

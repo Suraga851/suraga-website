@@ -1,5 +1,7 @@
 import {
     ApiError,
+    applyCors,
+    handlePreflight,
     isAllowed,
     deleteNumber,
     getNumber,
@@ -19,12 +21,11 @@ import {
 const API_PREFIX = "/api/verification";
 
 export default async function handler(req, res) {
-    if (req.method === "OPTIONS") {
-        res.setHeader("Allow", "GET, POST, DELETE, OPTIONS");
-        res.statusCode = 204;
-        res.end();
+    if (handlePreflight(req, res)) {
         return;
     }
+
+    applyCors(req, res);
 
     const pathname = getRequestPathname(req);
     const relativePath = pathname.startsWith(API_PREFIX) ? pathname.slice(API_PREFIX.length) : pathname;
@@ -108,7 +109,7 @@ export default async function handler(req, res) {
             }
 
             requireApiKey(req);
-            if (!checkRateLimit(req.headers["x-forwarded-for"] || req.headers["x-real-ip"] || "unknown")) {
+            if (!(await isAllowed(req.headers["x-forwarded-for"] || req.headers["x-real-ip"] || "unknown"))) {
                 throw new ApiError(429, "Rate limit exceeded. Try again later.");
             }
             sendJson(res, 200, await markNumberVerified(segments[1]));

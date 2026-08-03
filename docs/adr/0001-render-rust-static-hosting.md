@@ -9,10 +9,12 @@ The repository previously mixed multiple deployment targets and front-end implem
 
 ## Decision
 
-Use a single production stack:
+Use a single production stack (as of this ADR):
 - Render for hosting
 - Docker build
-- Rust (`actix-web`) as static server + runtime config provider
+- Rust (`axum`) as static server + runtime config provider
+
+Note: this ADR predates the move to Vercel hosting (see `docs/architecture.md`). The Rust service still hosts the verification API.
 
 ## Consequences
 

@@ -27,7 +27,8 @@ export function initParallaxHero() {
         // Parallax intensity (0.1 = subtle, 0.3 = pronounced)
         const intensity = 0.15;
         const translateY = (scrollY - lastScrollY) * intensity;
-        
+        lastScrollY = scrollY;
+
         // Apply to image
         heroImage.style.transform = `translateY(${translateY}px) scale(1.02)`;
         
@@ -41,7 +42,6 @@ export function initParallaxHero() {
     }
     
     function onScroll() {
-        lastScrollY = window.scrollY || document.documentElement.scrollTop;
         if (!ticking) {
             requestAnimationFrame(update);
             ticking = true;

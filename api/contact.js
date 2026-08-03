@@ -1,4 +1,4 @@
-import { readJsonBody, sendJson, sendErrorResponse, sendMethodNotAllowed, ApiError, isAllowed } from "./_lib/verification.js";
+import { readJsonBody, sendJson, sendErrorResponse, sendMethodNotAllowed, ApiError, isAllowed, applyCors, handlePreflight } from "./_lib/verification.js";
 
 // HTML-escape user input before interpolating into the email body to prevent
 // content injection (e.g. a malicious <script> in the message field).
@@ -19,6 +19,12 @@ const truncateField = (value, max) =>
     typeof value === "string" && value.length > max ? value.slice(0, max) : value;
 
 export default async function handler(req, res) {
+    if (handlePreflight(req, res)) {
+        return;
+    }
+
+    applyCors(req, res);
+
     if (req.method !== "POST") {
         sendMethodNotAllowed(res, ["POST"]);
         return;
