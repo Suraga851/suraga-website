@@ -15,6 +15,15 @@
 
 /* ===== Large Screens (1024px - 1199px) ===== */
 @media (max-width: 1199px) {
+    .nav-links {
+        gap: 0.2rem;
+    }
+
+    .nav-link {
+        padding: 0.42rem 0.65rem;
+        font-size: 0.85rem;
+    }
+
     .hero-title {
         font-size: 2.75rem;
     }
@@ -42,19 +51,8 @@
 
 /* ===== Small Screens (max-width: 767px) ===== */
 @media (max-width: 767px) {
-    .lang-switcher-wrap {
-        top: 5.2rem;
-        right: 0.95rem;
-        z-index: 55;
-    }
-
-    [dir="rtl"] .lang-switcher-wrap {
-        left: 0.95rem;
-        right: auto;
-    }
-
     .lang-switch-btn {
-        padding: 0.5rem 0.78rem;
+        padding: 0.45rem 0.78rem;
         font-size: 0.8rem;
     }
 

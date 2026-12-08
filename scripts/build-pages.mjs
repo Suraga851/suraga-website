@@ -332,52 +332,54 @@ ${structuredDataFor(locale, canonical)}
     <!-- Animated Background -->
     <div class="animated-bg"></div>
 
-    <!-- Language Switcher -->
-    <div class="lang-switcher-wrap">
-        <a href="${escapeHtml(locale.langSwitchHref)}" id="lang-switch" class="lang-switch-btn">
-            <i class="fas fa-globe"></i>${escapeHtml(locale.langSwitchLabel)}
-        </a>
-    </div>
-
     <!-- Navigation${rtlComment} -->
     <nav class="navbar" id="navbar" aria-label="${escapeHtml(locale.aria.navPrimary)}">
         <div class="container nav-inner">
-            <div class="logo-dropdown-container">
-                <a href="#home" class="logo" aria-label="${escapeHtml(locale.aria.goHome)}">
-                    <span class="logo-text">${escapeHtml(locale.logoText)}</span>
-                </a>
-                <div class="logo-dropdown-menu">
-                    <a href="/suraga-3d/" class="logo-dropdown-item">${locale.dir === "rtl" ? "الموقع ثلاثي الأبعاد" : "3D Website"}</a>
+            <div class="nav-brand">
+                <div class="logo-dropdown-container">
+                    <a href="#home" class="logo" aria-label="${escapeHtml(locale.aria.goHome)}">
+                        <span class="logo-text">${escapeHtml(locale.logoText)}</span>
+                    </a>
+                    <div class="logo-dropdown-menu">
+                        <a href="/suraga-3d/" class="logo-dropdown-item">${locale.dir === "rtl" ? "الموقع ثلاثي الأبعاد" : "3D Website"}</a>
+                    </div>
                 </div>
-            </div>
-            <div class="theme-toggle-wrap">
-                <button id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="Switch to light mode">
-                    <span class="stars">
-                        <span class="star"></span>
-                        <span class="star"></span>
-                        <span class="star"></span>
-                        <span class="star"></span>
-                        <span class="star"></span>
-                    </span>
-                    <span class="moon"></span>
-                    <span class="sun"></span>
-                    <span class="clouds">
-                        <span class="cloud cloud-1"></span>
-                        <span class="cloud cloud-2"></span>
-                    </span>
-                    <span class="horizon"></span>
-                    <span class="ground"></span>
-                </button>
+                <div class="theme-toggle-wrap">
+                    <button id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="Switch to light mode">
+                        <span class="stars">
+                            <span class="star"></span>
+                            <span class="star"></span>
+                            <span class="star"></span>
+                            <span class="star"></span>
+                            <span class="star"></span>
+                        </span>
+                        <span class="moon"></span>
+                        <span class="sun"></span>
+                        <span class="clouds">
+                            <span class="cloud cloud-1"></span>
+                            <span class="cloud cloud-2"></span>
+                        </span>
+                        <span class="horizon"></span>
+                        <span class="ground"></span>
+                    </button>
+                </div>
             </div>
             <ul class="nav-links${rtlNavClass}">
 ${navLinks(locale, "nav-link")}
             </ul>
-            <button class="mobile-menu-toggle" id="mobile-menu-btn" aria-label="${escapeHtml(
-                locale.aria.openMenu
-            )}" aria-controls="mobile-menu"
-                aria-expanded="false">
-                <i class="fas fa-bars"></i>
-            </button>
+            <div class="nav-actions">
+                <div class="lang-switcher-wrap">
+                    <a href="${escapeHtml(locale.langSwitchHref)}" id="lang-switch" class="lang-switch-btn">
+                        <i class="fas fa-globe"></i>${escapeHtml(locale.langSwitchLabel)}
+                    </a>
+                </div>
+                <button class="mobile-menu-toggle" id="mobile-menu-btn" aria-label="${escapeHtml(
+                    locale.aria.openMenu
+                )}" aria-controls="mobile-menu"
+                    aria-expanded="false">
+                    <i class="fas fa-bars"></i>
+                </button>
+            </div>
         </div>
     </nav>
 

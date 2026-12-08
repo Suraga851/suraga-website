@@ -326,6 +326,10 @@ export function sendErrorResponse(res, error) {
     sendJson(res, 500, { error: "Internal server error" });
 }
 
+export function isDatabaseConfigured() {
+    return Boolean(pool);
+}
+
 export async function ensureDatabaseReady() {
     if (!pool) {
         throw new ApiError(503, "Verification database is not configured. Set DATABASE_URL in Vercel.");

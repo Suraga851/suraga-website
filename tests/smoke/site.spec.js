@@ -74,3 +74,37 @@ test("pitch deck microsite renders from local static assets", async ({ page }) =
     await expect(page).toHaveTitle(/Pitch Deck/i);
     await expect(page.locator("#root > *")).toBeVisible();
 });
+
+test("language switcher does not overlap nav links in English or Arabic", async ({ page }) => {
+    for (const [path, width] of [["/", 1280], ["/", 1024], ["/ar.html", 1280], ["/ar.html", 1024]]) {
+        await page.setViewportSize({ width, height: 720 });
+        await page.goto(path);
+
+        const langBox = await page.locator("#lang-switch").boundingBox();
+        const navBoxes = await page.locator(".nav-link").evaluateAll((els) =>
+            els.map((el) => {
+                const r = el.getBoundingClientRect();
+                return { text: el.textContent?.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+            })
+        );
+
+        expect(langBox).not.toBeNull();
+        for (const nav of navBoxes) {
+            const overlapsX = langBox.x < nav.right && langBox.x + langBox.width > nav.left;
+            const overlapsY = langBox.y < nav.bottom && langBox.y + langBox.height > nav.top;
+            expect(overlapsX && overlapsY, `Overlap on ${path} @ ${width}px with nav "${nav.text}"`).toBe(false);
+        }
+    }
+});
+
+test("scroll-reveal sections become visible when scrolled into view", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/");
+
+    for (const id of ["about", "services", "experience", "testimonials", "portfolio", "contact"]) {
+        const section = page.locator(`#${id}`);
+        await section.scrollIntoViewIfNeeded();
+        await expect(section).toHaveClass(/revealed/);
+        await expect(section).toHaveCSS("opacity", "1");
+    }
+});

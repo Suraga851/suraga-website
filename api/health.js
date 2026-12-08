@@ -2,9 +2,10 @@ import {
     applyCors,
     ensureDatabaseReady,
     handlePreflight,
+    isDatabaseConfigured,
     sendErrorResponse,
-    sendMethodNotAllowed,
-    sendText
+    sendJson,
+    sendMethodNotAllowed
 } from "./_lib/verification.js";
 
 export default async function handler(req, res) {
@@ -20,7 +21,10 @@ export default async function handler(req, res) {
     }
 
     try {
-        await ensureDatabaseReady();
+        const dbConfigured = isDatabaseConfigured();
+        if (dbConfigured) {
+            await ensureDatabaseReady();
+        }
 
         if (req.method === "HEAD") {
             res.statusCode = 200;
@@ -29,7 +33,10 @@ export default async function handler(req, res) {
             return;
         }
 
-        sendText(res, 200, "ok");
+        sendJson(res, 200, {
+            status: "ok",
+            database: dbConfigured ? "connected" : "not_configured"
+        });
     } catch (error) {
         sendErrorResponse(res, error);
     }
