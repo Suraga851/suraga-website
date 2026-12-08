@@ -153,15 +153,20 @@ select:focus-visible,
 }
 
 .animated-bg::before {
-    background: url('../assets/images/bg-texture.jpg') center / cover no-repeat;
+    inset: -8% 0;
+    background: url('../assets/images/bg-texture.jpg') center 18% / cover no-repeat;
     background-image: image-set(
         url('../assets/images/bg-texture.avif') type('image/avif'),
         url('../assets/images/bg-texture.webp') type('image/webp'),
         url('../assets/images/bg-texture.jpg') type('image/jpeg')
     );
-    opacity: 0.08;
+    background-position: center 18%;
+    background-size: cover;
+    opacity: 0.22;
     mix-blend-mode: multiply;
-    filter: saturate(0.5) contrast(0.9);
+    filter: saturate(0.75) contrast(1.04);
+    transform: translate3d(0, var(--bg-parallax-y, 0px), 0) rotate(var(--bg-parallax-rot, 0deg)) scale(1.06);
+    will-change: transform;
 }
 
 .animated-bg::after {
@@ -2196,9 +2201,9 @@ section {
 }
 
 [data-theme="dark"] .animated-bg::before {
-    opacity: 0.04;
+    opacity: 0.16;
     mix-blend-mode: screen;
-    filter: saturate(0.3) contrast(1.1);
+    filter: saturate(0.55) contrast(1.1);
 }
 
 [data-theme="dark"] .animated-bg::after {

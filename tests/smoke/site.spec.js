@@ -108,3 +108,32 @@ test("scroll-reveal sections become visible when scrolled into view", async ({ p
         await expect(section).toHaveCSS("opacity", "1");
     }
 });
+
+test("parallax background portrait is visible and moves on scroll", async ({ page }) => {
+    for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 720 });
+        await page.goto("/");
+
+        const beforeStyles = await page.evaluate(() => {
+            const bg = document.querySelector(".animated-bg");
+            const cs = window.getComputedStyle(bg, "::before");
+            return {
+                display: cs.display,
+                opacity: parseFloat(cs.opacity),
+                backgroundImage: cs.backgroundImage
+            };
+        });
+
+        expect(beforeStyles.display).not.toBe("none");
+        expect(beforeStyles.opacity).toBeGreaterThanOrEqual(0.15);
+        expect(beforeStyles.backgroundImage).toMatch(/bg-texture/);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/");
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await page.waitForFunction(() => {
+        const val = document.querySelector(".animated-bg")?.style.getPropertyValue("--bg-parallax-y") || "0px";
+        return parseFloat(val) > 10;
+    });
+});

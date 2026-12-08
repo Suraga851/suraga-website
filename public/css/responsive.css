@@ -212,7 +212,6 @@
         background-size: auto;
     }
 
-    .animated-bg::before,
     .animated-bg::after {
         display: none;
     }
