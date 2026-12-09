@@ -83,7 +83,11 @@ impl Database {
         Ok(row.into())
     }
 
-    pub async fn get_numbers_paginated(&self, limit: i64, offset: i64) -> Result<(Vec<PhoneNumber>, i64), AppError> {
+    pub async fn get_numbers_paginated(
+        &self,
+        limit: i64,
+        offset: i64,
+    ) -> Result<(Vec<PhoneNumber>, i64), AppError> {
         let total_fut = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM phone_numbers")
             .fetch_one(&self.pool);
 

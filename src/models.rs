@@ -30,18 +30,13 @@ impl From<PhoneNumberRow> for PhoneNumber {
 
 // ── API models ──
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum NumberStatus {
+    #[default]
     Pending,
     Verified,
     Expired,
-}
-
-impl Default for NumberStatus {
-    fn default() -> Self {
-        Self::Pending
-    }
 }
 
 impl std::fmt::Display for NumberStatus {

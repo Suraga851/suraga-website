@@ -131,7 +131,9 @@ pub async fn register_number(
     let check = crate::phone::verify(&req.phone, country_hint);
     if !check.valid {
         return Err(AppError::Validation(
-            check.reason.unwrap_or_else(|| "Phone number is not valid".into()),
+            check
+                .reason
+                .unwrap_or_else(|| "Phone number is not valid".into()),
         ));
     }
     let phone = check.e164.unwrap_or_default();
@@ -141,7 +143,11 @@ pub async fn register_number(
         .unwrap_or_else(|| "ZZ".into());
 
     // Limit notes length
-    let notes = req.notes.as_deref().map(|n| n.trim()).filter(|n| !n.is_empty());
+    let notes = req
+        .notes
+        .as_deref()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty());
     if let Some(n) = notes {
         if n.chars().count() > 500 {
             return Err(AppError::Validation(
@@ -150,10 +156,7 @@ pub async fn register_number(
         }
     }
 
-    let number = state
-        .db
-        .register_number(&phone, &country, notes)
-        .await?;
+    let number = state.db.register_number(&phone, &country, notes).await?;
 
     Ok((
         StatusCode::CREATED,
@@ -181,7 +184,9 @@ pub async fn validate_number(Query(query): Query<ValidateInput>) -> Json<crate::
 }
 
 /// Public, offline phone verification (POST JSON) — avoids PII in URLs/logs and %2B encoding.
-pub async fn validate_number_post(Json(body): Json<ValidateInput>) -> Json<crate::phone::PhoneCheck> {
+pub async fn validate_number_post(
+    Json(body): Json<ValidateInput>,
+) -> Json<crate::phone::PhoneCheck> {
     Json(crate::phone::verify(&body.phone, body.country.as_deref()))
 }
 

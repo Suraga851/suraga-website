@@ -64,7 +64,9 @@ pub fn verify(phone: &str, country_hint: Option<&str>) -> PhoneCheck {
         Err(msg) => return PhoneCheck::invalid(&msg),
     };
     if !raw.starts_with('+') && country.is_none() {
-        return PhoneCheck::invalid("Use international format (+<country code>…) or provide a country");
+        return PhoneCheck::invalid(
+            "Use international format (+<country code>…) or provide a country",
+        );
     }
 
     let number = match phonenumber::parse(country, raw) {
@@ -81,7 +83,8 @@ pub fn verify(phone: &str, country_hint: Option<&str>) -> PhoneCheck {
         country: number.country().id().map(|id| id.as_ref().to_string()),
         calling_code: Some(number.code().value().to_string()),
         number_type: Some(number.number_type(&phonenumber::metadata::DATABASE)),
-        reason: (!valid).then(|| "Number is not valid for its country's numbering plan".to_string()),
+        reason: (!valid)
+            .then(|| "Number is not valid for its country's numbering plan".to_string()),
     }
 }
 

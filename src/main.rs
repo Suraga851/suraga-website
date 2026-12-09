@@ -22,10 +22,7 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 use tower_http::{
-    compression::CompressionLayer,
-    cors::CorsLayer,
-    timeout::TimeoutLayer,
-    trace::TraceLayer,
+    compression::CompressionLayer, cors::CorsLayer, timeout::TimeoutLayer, trace::TraceLayer,
 };
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -112,18 +109,39 @@ fn build_app(state: AppState) -> Router {
             "/validate",
             get(handlers::validate_number).post(handlers::validate_number_post),
         )
-        .layer(middleware::from_fn_with_state(state.clone(), enforce_allowed_origin))
-        .layer(middleware::from_fn_with_state(state.clone(), rate_limit_validate));
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            enforce_allowed_origin,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            rate_limit_validate,
+        ));
 
     // Phone numbers are personal data, so reads need the API key too.
     // Layers run bottom-up: origin check & rate limit (30/min) run before key verification.
     let protected_api = Router::new()
-        .route("/numbers", get(handlers::list_numbers).post(handlers::register_number))
-        .route("/numbers/:id", get(handlers::get_number).delete(handlers::delete_number))
+        .route(
+            "/numbers",
+            get(handlers::list_numbers).post(handlers::register_number),
+        )
+        .route(
+            "/numbers/:id",
+            get(handlers::get_number).delete(handlers::delete_number),
+        )
         .route("/numbers/:id/verify", post(handlers::mark_verified))
-        .layer(middleware::from_fn_with_state(state.clone(), require_api_key))
-        .layer(middleware::from_fn_with_state(state.clone(), enforce_allowed_origin))
-        .layer(middleware::from_fn_with_state(state.clone(), rate_limit_protected));
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_api_key,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            enforce_allowed_origin,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            rate_limit_protected,
+        ));
 
     // Dedicated JSON 404 fallback so unknown /api/verification/* paths don't
     // fall through to `redirect_to_frontend` (308).
@@ -169,8 +187,8 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     // ── Config ──
-    let frontend_origin =
-        std::env::var("FRONTEND_ORIGIN").unwrap_or_else(|_| "https://suraga-website.vercel.app".into());
+    let frontend_origin = std::env::var("FRONTEND_ORIGIN")
+        .unwrap_or_else(|_| "https://suraga-website.vercel.app".into());
 
     let database_url =
         std::env::var("DATABASE_URL").expect("DATABASE_URL environment variable must be set");
@@ -219,7 +237,11 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await?;
     // ConnectInfo is required by the rate limiter's `ConnectInfo<SocketAddr>` extractor.
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
 
     Ok(())
 }
@@ -266,7 +288,11 @@ async fn enforce_allowed_origin(
     next: middleware::Next,
 ) -> Response {
     if matches!(*req.method(), Method::POST | Method::DELETE) {
-        if let Some(origin) = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        if let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+        {
             let allowed = origin == state.frontend_origin || is_same_origin(origin, &req);
             if !allowed {
                 return (
@@ -345,13 +371,17 @@ fn client_ip(req: &Request<axum::body::Body>, peer: SocketAddr) -> IpAddr {
         return peer_ip;
     }
 
-    if let Some(ip) = parse_ip_header(req, "true-client-ip")
-        .or_else(|| parse_ip_header(req, "cf-connecting-ip"))
+    if let Some(ip) =
+        parse_ip_header(req, "true-client-ip").or_else(|| parse_ip_header(req, "cf-connecting-ip"))
     {
         return ip;
     }
 
-    if let Some(xff) = req.headers().get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+    if let Some(xff) = req
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+    {
         let parsed: Vec<IpAddr> = xff
             .split(',')
             .filter_map(|s| s.trim().parse::<IpAddr>().ok())
@@ -410,10 +440,15 @@ async fn security_headers(req: Request<axum::body::Body>, next: middleware::Next
 
     let headers = response.headers_mut();
     headers.insert("x-content-type-options", "nosniff".parse().unwrap());
-    headers.insert("referrer-policy", "strict-origin-when-cross-origin".parse().unwrap());
+    headers.insert(
+        "referrer-policy",
+        "strict-origin-when-cross-origin".parse().unwrap(),
+    );
     headers.insert(
         "strict-transport-security",
-        "max-age=31536000; includeSubDomains; preload".parse().unwrap(),
+        "max-age=31536000; includeSubDomains; preload"
+            .parse()
+            .unwrap(),
     );
     headers.insert(
         "permissions-policy",
@@ -468,14 +503,20 @@ mod tests {
             .header("x-forwarded-for", "1.1.1.1, 10.0.0.2")
             .body(axum::body::Body::empty())
             .unwrap();
-        assert_eq!(client_ip(&req, proxy_peer), "203.0.113.7".parse::<IpAddr>().unwrap());
+        assert_eq!(
+            client_ip(&req, proxy_peer),
+            "203.0.113.7".parse::<IpAddr>().unwrap()
+        );
 
         // Behind multi-hop proxy with internal right-most IP in XFF: picks right-most public IP
         let req = Request::builder()
             .header("x-forwarded-for", "192.0.2.1, 203.0.113.8, 10.20.0.4")
             .body(axum::body::Body::empty())
             .unwrap();
-        assert_eq!(client_ip(&req, proxy_peer), "203.0.113.8".parse::<IpAddr>().unwrap());
+        assert_eq!(
+            client_ip(&req, proxy_peer),
+            "203.0.113.8".parse::<IpAddr>().unwrap()
+        );
 
         // Direct public peer cannot spoof X-Forwarded-For or True-Client-IP
         let req = Request::builder()
@@ -483,14 +524,20 @@ mod tests {
             .header("x-forwarded-for", "203.0.113.8")
             .body(axum::body::Body::empty())
             .unwrap();
-        assert_eq!(client_ip(&req, public_peer), "198.51.100.99".parse::<IpAddr>().unwrap());
+        assert_eq!(
+            client_ip(&req, public_peer),
+            "198.51.100.99".parse::<IpAddr>().unwrap()
+        );
 
         // Garbage header falls back cleanly to peer IP
         let req = Request::builder()
             .header("x-forwarded-for", "not-an-ip-at-all")
             .body(axum::body::Body::empty())
             .unwrap();
-        assert_eq!(client_ip(&req, proxy_peer), "10.0.0.5".parse::<IpAddr>().unwrap());
+        assert_eq!(
+            client_ip(&req, proxy_peer),
+            "10.0.0.5".parse::<IpAddr>().unwrap()
+        );
     }
 
     async fn raw_http(addr: SocketAddr, request: &str) -> String {
@@ -516,13 +563,20 @@ mod tests {
         let app = build_app(state);
 
         let server = tokio::spawn(async move {
-            axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-                .await
-                .unwrap();
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
         });
 
         // Health returns 503 when DB is unreachable (live ping)
-        let res = raw_http(addr, "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+        let res = raw_http(
+            addr,
+            "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
         assert!(res.starts_with("HTTP/1.1 503"), "{res}");
 
         // Index route works (does not redirect)
@@ -550,7 +604,10 @@ mod tests {
         )
         .await;
         assert!(res.starts_with("HTTP/1.1 200 OK"), "{res}");
-        assert!(res.contains("\"valid\":true") && res.contains("+12125550123"), "{res}");
+        assert!(
+            res.contains("\"valid\":true") && res.contains("+12125550123"),
+            "{res}"
+        );
 
         // POST /validate
         let body = r#"{"phone":"+249 91 234 5678"}"#;
@@ -561,7 +618,10 @@ mod tests {
         );
         let res = raw_http(addr, &req).await;
         assert!(res.starts_with("HTTP/1.1 200 OK"), "{res}");
-        assert!(res.contains("\"valid\":true") && res.contains("+249912345678"), "{res}");
+        assert!(
+            res.contains("\"valid\":true") && res.contains("+249912345678"),
+            "{res}"
+        );
 
         // Cross-site Origin on POST is rejected with 403
         let req = format!(
@@ -589,7 +649,8 @@ mod tests {
             ("DELETE", "/api/verification/numbers/42"),
             ("POST", "/api/verification/numbers/42/verify"),
         ] {
-            let req = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let req =
+                format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
             let res = raw_http(addr, &req).await;
             assert!(res.starts_with("HTTP/1.1 401"), "{method} {path} -> {res}");
         }
