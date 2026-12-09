@@ -80,42 +80,31 @@ pub async fn register_number(
     State(state): State<AppState>,
     Json(req): Json<RegisterRequest>,
 ) -> AppResult<(StatusCode, Json<RegisterResponse>)> {
-    let phone = req.phone.trim();
-    if phone.len() < 7 {
-        return Err(AppError::Validation(
-            "Phone number must be at least 7 characters".into(),
-        ));
-    }
+    // Validate country hint (ISO 3166-1 alpha-2), then verify the number with
+    // libphonenumber and store it in E.164 so formatting variants dedupe.
+    let country_hint = req.country.as_deref();
+    crate::phone::parse_country(country_hint).map_err(AppError::Validation)?;
 
-    // Basic phone format validation (digits, +, spaces, dashes, parentheses)
-    if !phone.chars().all(|c| c.is_ascii_digit() || c == '+' || c == ' ' || c == '-' || c == '(' || c == ')') {
+    let check = crate::phone::verify(&req.phone, country_hint);
+    if !check.valid {
         return Err(AppError::Validation(
-            "Phone number contains invalid characters".into(),
+            check.reason.unwrap_or_else(|| "Phone number is not valid".into()),
         ));
     }
-
-    // Validate country code (ISO 3166-1 alpha-2)
-    let country = req.country.trim().to_uppercase();
-    if country.len() != 2 || !country.chars().all(|c| c.is_ascii_uppercase()) {
-        return Err(AppError::Validation(
-            "Country must be a valid 2-letter ISO code".into(),
-        ));
-    }
+    let phone = check.e164.unwrap_or_default();
+    let country = check
+        .country
+        .or_else(|| country_hint.map(|c| c.trim().to_ascii_uppercase()))
+        .unwrap_or_else(|| "ZZ".into());
 
     // Limit notes length
     let notes = req.notes.as_deref().map(|n| n.trim()).filter(|n| !n.is_empty());
     if let Some(n) = notes {
-        if n.len() > 500 {
+        if n.chars().count() > 500 {
             return Err(AppError::Validation(
                 "Notes must be 500 characters or less".into(),
             ));
         }
-    }
-
-    if state.db.get_by_phone(&phone).await?.is_some() {
-        return Err(AppError::Conflict(
-            "Phone number already registered".into(),
-        ));
     }
 
     let number = state
@@ -128,10 +117,29 @@ pub async fn register_number(
         Json(RegisterResponse {
             id: number.id,
             phone: number.phone,
+            country: number.country,
+            number_type: check.number_type,
             status: number.status,
             message: "Number registered successfully".into(),
         }),
     ))
+}
+
+#[derive(serde::Deserialize)]
+pub struct ValidateInput {
+    #[serde(default)]
+    pub phone: String,
+    pub country: Option<String>,
+}
+
+/// Public, offline phone verification (GET query) — no database, no API key.
+pub async fn validate_number(Query(query): Query<ValidateInput>) -> Json<crate::phone::PhoneCheck> {
+    Json(crate::phone::verify(&query.phone, query.country.as_deref()))
+}
+
+/// Public, offline phone verification (POST JSON) — avoids PII in URLs/logs and %2B encoding.
+pub async fn validate_number_post(Json(body): Json<ValidateInput>) -> Json<crate::phone::PhoneCheck> {
+    Json(crate::phone::verify(&body.phone, body.country.as_deref()))
 }
 
 pub async fn mark_verified(

@@ -1,4 +1,15 @@
-import { readJsonBody, sendJson, sendErrorResponse, sendMethodNotAllowed, ApiError, isAllowed, applyCors, handlePreflight } from "./_lib/verification.js";
+import { verifyEmailAddress } from "./_lib/email.js";
+import {
+    ApiError,
+    applyCors,
+    getClientIp,
+    handlePreflight,
+    readJsonBody,
+    sendErrorResponse,
+    sendJson,
+    sendMethodNotAllowed
+} from "./_lib/http.js";
+import { isAllowed } from "./_lib/rateLimit.js";
 
 // HTML-escape user input before interpolating into the email body to prevent
 // content injection (e.g. a malicious <script> in the message field).
@@ -26,16 +37,13 @@ export default async function handler(req, res) {
     applyCors(req, res);
 
     if (req.method !== "POST") {
-        sendMethodNotAllowed(res, ["POST"]);
+        sendMethodNotAllowed(res, ["POST", "OPTIONS"]);
         return;
     }
 
     try {
         // Rate limit by client IP. Falls back gracefully to in-memory when Redis is unset.
-        const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim()
-            || req.headers["x-real-ip"]
-            || "unknown";
-        if (!(await isAllowed(`contact:${ip}`))) {
+        if (!(await isAllowed(`contact:${getClientIp(req)}`))) {
             throw new ApiError(429, "Too many submissions. Please try again later.");
         }
 
@@ -60,9 +68,11 @@ export default async function handler(req, res) {
             throw new ApiError(400, "Message is required");
         }
 
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(email.trim())) {
-            throw new ApiError(400, "Invalid email address");
+        // Format + DNS MX check (free, no signup). Catches typo'd / non-existent
+        // domains; fails open if DNS itself is unreachable.
+        const emailCheck = await verifyEmailAddress(email);
+        if (!emailCheck.ok) {
+            throw new ApiError(400, emailCheck.reason || "Invalid email address");
         }
 
         // Sanitize: cap lengths, strip newlines from header-bound values, then
@@ -99,29 +109,36 @@ ${cleanMessage}
         // Email dispatch — Resend only (free tier: 3,000/mo, no credit card).
         // SendGrid was intentionally removed because its signup requires a card.
         if (!process.env.RESEND_API_KEY) {
+            // Never log the payload itself — it contains visitors' personal data.
             console.warn("Contact form submitted, but RESEND_API_KEY is not set.");
-            console.log("Form payload:", body);
 
             if (process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview") {
                 throw new ApiError(500, "Server email configuration is missing. Please set RESEND_API_KEY in Vercel.");
             }
             // In local dev without a key, succeed silently so the form still works for testing.
         } else {
-            const response = await fetch("https://api.resend.com/emails", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${process.env.RESEND_API_KEY}`
-                },
-                body: JSON.stringify({
-                    from: "Suraga Website <onboarding@resend.dev>",
-                    to: toEmail,
-                    reply_to: cleanEmail,
-                    subject: subject,
-                    html: htmlContent,
-                    text: textContent
-                })
-            });
+            let response;
+            try {
+                response = await fetch("https://api.resend.com/emails", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${process.env.RESEND_API_KEY}`
+                    },
+                    body: JSON.stringify({
+                        from: "Suraga Website <onboarding@resend.dev>",
+                        to: toEmail,
+                        reply_to: cleanEmail,
+                        subject: subject,
+                        html: htmlContent,
+                        text: textContent
+                    }),
+                    signal: AbortSignal.timeout(8000)
+                });
+            } catch (fetchError) {
+                console.error("Resend request failed:", fetchError?.message || fetchError);
+                throw new ApiError(502, "Email provider could not be reached.");
+            }
 
             if (!response.ok) {
                 const errBody = await response.text();

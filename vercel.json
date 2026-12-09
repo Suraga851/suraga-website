@@ -98,14 +98,6 @@
       ]
     },
     {
-      "source": "/verify-whatsapp.html",
-      "headers": [
-        { "key": "X-Frame-Options",    "value": "DENY" },
-        { "key": "X-Robots-Tag",       "value": "noindex, nofollow" },
-        { "key": "Cache-Control",      "value": "public, max-age=0, must-revalidate" }
-      ]
-    },
-    {
       "source": "/assets/docs/(.*)",
       "headers": [
         { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; frame-src 'self'; object-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests;" },
