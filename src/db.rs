@@ -1,4 +1,5 @@
 use sqlx::{postgres::PgPoolOptions, PgPool};
+use std::time::Duration;
 
 use crate::error::AppError;
 use crate::models::{PhoneNumber, PhoneNumberRow};
@@ -13,6 +14,8 @@ impl Database {
     pub async fn new(database_url: &str) -> Result<Self, AppError> {
         let pool = PgPoolOptions::new()
             .max_connections(5)
+            .acquire_timeout(Duration::from_secs(8))
+            .idle_timeout(Duration::from_secs(60))
             .connect(database_url)
             .await?;
 
@@ -27,8 +30,6 @@ impl Database {
                 created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_phone_numbers_phone
-                ON phone_numbers (phone);
             "#,
         )
         .execute(&pool)
@@ -36,6 +37,21 @@ impl Database {
 
         tracing::info!("Database connected and schema verified");
         Ok(Self { pool })
+    }
+
+    /// Lightweight live connectivity probe for /health.
+    pub async fn ping(&self) -> Result<(), AppError> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn connect_lazy_for_test() -> Self {
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(200))
+            .connect_lazy("postgres://127.0.0.1:1/suraga_test")
+            .expect("valid lazy postgres URL");
+        Self { pool }
     }
 
     pub async fn register_number(
@@ -55,17 +71,27 @@ impl Database {
         .bind(country)
         .bind(notes)
         .fetch_one(&self.pool)
-        .await?;
+        .await
+        .map_err(|e| match &e {
+            // Concurrent insert of the same number lost the race → 409, not 500.
+            sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
+                AppError::Conflict("Phone number already registered".into())
+            }
+            _ => AppError::Database(e),
+        })?;
 
         Ok(row.into())
     }
 
-    pub async fn get_numbers_paginated(&self, limit: i64, offset: i64) -> Result<(Vec<PhoneNumber>, i64), AppError> {
-        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM phone_numbers")
-            .fetch_one(&self.pool)
-            .await?;
+    pub async fn get_numbers_paginated(
+        &self,
+        limit: i64,
+        offset: i64,
+    ) -> Result<(Vec<PhoneNumber>, i64), AppError> {
+        let total_fut = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM phone_numbers")
+            .fetch_one(&self.pool);
 
-        let rows: Vec<PhoneNumberRow> = sqlx::query_as(
+        let rows_fut = sqlx::query_as::<_, PhoneNumberRow>(
             r#"
             SELECT id, phone, country, status, notes, created_at, updated_at
             FROM phone_numbers
@@ -75,8 +101,9 @@ impl Database {
         )
         .bind(limit)
         .bind(offset)
-        .fetch_all(&self.pool)
-        .await?;
+        .fetch_all(&self.pool);
+
+        let (total, rows) = tokio::try_join!(total_fut, rows_fut)?;
 
         Ok((rows.into_iter().map(Into::into).collect(), total))
     }
@@ -90,21 +117,6 @@ impl Database {
             "#,
         )
         .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row.map(Into::into))
-    }
-
-    pub async fn get_by_phone(&self, phone: &str) -> Result<Option<PhoneNumber>, AppError> {
-        let row: Option<PhoneNumberRow> = sqlx::query_as(
-            r#"
-            SELECT id, phone, country, status, notes, created_at, updated_at
-            FROM phone_numbers
-            WHERE phone = $1
-            "#,
-        )
-        .bind(phone)
         .fetch_optional(&self.pool)
         .await?;
 

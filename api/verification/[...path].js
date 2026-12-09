@@ -1,24 +1,59 @@
+import { requireApiKey } from "../_lib/auth.js";
 import {
     ApiError,
     applyCors,
+    enforceAllowedOrigin,
+    getClientIp,
+    getRequestUrl,
     handlePreflight,
-    isAllowed,
-    deleteNumber,
-    getNumber,
-    getRequestPathname,
-    getTextNowGuide,
-    listNumbers,
-    markNumberVerified,
     readJsonBody,
-    registerNumber,
-    requireApiKey,
     sendErrorResponse,
     sendJson,
     sendMethodNotAllowed,
     sendNoContent
-} from "../_lib/verification.js";
+} from "../_lib/http.js";
+import { deleteNumber, getNumber, listNumbers, markNumberVerified, registerNumber } from "../_lib/numbersRepo.js";
+import { verifyPhoneNumber } from "../_lib/phone.js";
+import { isAllowed } from "../_lib/rateLimit.js";
+import { TEXTNOW_GUIDE } from "../_lib/textnowGuide.js";
 
 const API_PREFIX = "/api/verification";
+const MAX_PAGE_SIZE = 100;
+
+const ENDPOINTS = [
+    "GET /api/verification/textnow-guide",
+    "POST /api/verification/validate { phone, country? }",
+    "GET /api/verification/validate?phone=%2B12125550123[&country=US]",
+    "GET /api/verification/numbers?limit=20&offset=0 (x-api-key)",
+    "POST /api/verification/numbers (x-api-key)",
+    "GET /api/verification/numbers/:id (x-api-key)",
+    "POST /api/verification/numbers/:id/verify (x-api-key)",
+    "DELETE /api/verification/numbers/:id (x-api-key)"
+];
+
+async function enforceRateLimit(req, scope, max) {
+    if (!(await isAllowed(`${scope}:${getClientIp(req)}`, { max }))) {
+        throw new ApiError(429, "Rate limit exceeded. Try again later.");
+    }
+}
+
+// Rate-limit before checking the key so the key can't be brute-forced.
+async function guard(req) {
+    await enforceRateLimit(req, "verification", 30);
+    requireApiKey(req);
+}
+
+function parsePagination(searchParams) {
+    const toInt = (value, fallback) => {
+        const n = Number.parseInt(value ?? "", 10);
+        return Number.isFinite(n) ? n : fallback;
+    };
+
+    return {
+        limit: Math.min(Math.max(toInt(searchParams.get("limit"), 20), 1), MAX_PAGE_SIZE),
+        offset: Math.max(toInt(searchParams.get("offset"), 0), 0)
+    };
+}
 
 export default async function handler(req, res) {
     if (handlePreflight(req, res)) {
@@ -27,93 +62,78 @@ export default async function handler(req, res) {
 
     applyCors(req, res);
 
-    const pathname = getRequestPathname(req);
-    const relativePath = pathname.startsWith(API_PREFIX) ? pathname.slice(API_PREFIX.length) : pathname;
-    const segments = relativePath.split("/").filter(Boolean);
-
     try {
-        if (segments.length === 0) {
-            if (req.method !== "GET") {
-                sendMethodNotAllowed(res, ["GET", "OPTIONS"]);
-                return;
-            }
-
-            sendJson(res, 200, {
-                service: "suraga-verification-api",
-                endpoints: [
-                    "GET /api/verification/textnow-guide",
-                    "GET /api/verification/numbers",
-                    "POST /api/verification/numbers",
-                    "GET /api/verification/numbers/:id",
-                    "POST /api/verification/numbers/:id/verify",
-                    "DELETE /api/verification/numbers/:id"
-                ]
-            });
-            return;
+        if (req.method === "POST" || req.method === "DELETE") {
+            enforceAllowedOrigin(req);
         }
 
-        if (segments.length === 1 && segments[0] === "textnow-guide") {
-            if (req.method !== "GET") {
-                sendMethodNotAllowed(res, ["GET", "OPTIONS"]);
-                return;
+        const url = getRequestUrl(req);
+        const relativePath = url.pathname.startsWith(API_PREFIX) ? url.pathname.slice(API_PREFIX.length) : url.pathname;
+        const segments = relativePath.split("/").filter(Boolean);
+        const route = `${segments[0] ?? ""}/${segments.length}`;
+
+        switch (route) {
+            case "/0":
+            case "index/1": {
+                if (req.method !== "GET") return sendMethodNotAllowed(res, ["GET", "OPTIONS"]);
+                return sendJson(res, 200, { service: "suraga-verification-api", endpoints: ENDPOINTS });
             }
 
-            sendJson(res, 200, getTextNowGuide());
-            return;
-        }
-
-        if (segments.length === 1 && segments[0] === "numbers") {
-            if (req.method === "GET") {
-                sendJson(res, 200, await listNumbers());
-                return;
+            case "textnow-guide/1": {
+                if (req.method !== "GET") return sendMethodNotAllowed(res, ["GET", "OPTIONS"]);
+                return sendJson(res, 200, TEXTNOW_GUIDE);
             }
 
-            if (req.method === "POST") {
-                requireApiKey(req);
-                if (!(await isAllowed(req.headers["x-forwarded-for"] || req.headers["x-real-ip"] || "unknown"))) {
-                    throw new ApiError(429, "Rate limit exceeded. Try again later.");
+            // Public, offline phone verification (libphonenumber-js). No DB, no key.
+            // Prefer POST with JSON so phone numbers aren't put in URLs/logs or need %2B encoding.
+            case "validate/1": {
+                if (req.method === "GET") {
+                    await enforceRateLimit(req, "validate", 60);
+                    return sendJson(
+                        res,
+                        200,
+                        verifyPhoneNumber(url.searchParams.get("phone"), url.searchParams.get("country") ?? undefined)
+                    );
                 }
-                const payload = await readJsonBody(req);
-                sendJson(res, 201, await registerNumber(payload));
-                return;
-            }
-
-            sendMethodNotAllowed(res, ["GET", "POST", "OPTIONS"]);
-            return;
-        }
-
-        if (segments.length === 2 && segments[0] === "numbers") {
-            if (req.method === "GET") {
-                sendJson(res, 200, await getNumber(segments[1]));
-                return;
-            }
-
-            if (req.method === "DELETE") {
-                requireApiKey(req);
-                if (!(await isAllowed(req.headers["x-forwarded-for"] || req.headers["x-real-ip"] || "unknown"))) {
-                    throw new ApiError(429, "Rate limit exceeded. Try again later.");
+                if (req.method === "POST") {
+                    await enforceRateLimit(req, "validate", 60);
+                    const payload = await readJsonBody(req);
+                    return sendJson(res, 200, verifyPhoneNumber(payload.phone, payload.country));
                 }
-                await deleteNumber(segments[1]);
-                sendNoContent(res);
-                return;
+                return sendMethodNotAllowed(res, ["GET", "POST", "OPTIONS"]);
             }
 
-            sendMethodNotAllowed(res, ["GET", "DELETE", "OPTIONS"]);
-            return;
-        }
-
-        if (segments.length === 3 && segments[0] === "numbers" && segments[2] === "verify") {
-            if (req.method !== "POST") {
-                sendMethodNotAllowed(res, ["POST", "OPTIONS"]);
-                return;
+            case "numbers/1": {
+                if (req.method === "GET") {
+                    await guard(req);
+                    return sendJson(res, 200, await listNumbers(parsePagination(url.searchParams)));
+                }
+                if (req.method === "POST") {
+                    await guard(req);
+                    return sendJson(res, 201, await registerNumber(await readJsonBody(req)));
+                }
+                return sendMethodNotAllowed(res, ["GET", "POST", "OPTIONS"]);
             }
 
-            requireApiKey(req);
-            if (!(await isAllowed(req.headers["x-forwarded-for"] || req.headers["x-real-ip"] || "unknown"))) {
-                throw new ApiError(429, "Rate limit exceeded. Try again later.");
+            case "numbers/2": {
+                if (req.method === "GET") {
+                    await guard(req);
+                    return sendJson(res, 200, await getNumber(segments[1]));
+                }
+                if (req.method === "DELETE") {
+                    await guard(req);
+                    await deleteNumber(segments[1]);
+                    return sendNoContent(res);
+                }
+                return sendMethodNotAllowed(res, ["GET", "DELETE", "OPTIONS"]);
             }
-            sendJson(res, 200, await markNumberVerified(segments[1]));
-            return;
+
+            case "numbers/3": {
+                if (segments[2] !== "verify") break;
+                if (req.method !== "POST") return sendMethodNotAllowed(res, ["POST", "OPTIONS"]);
+                await guard(req);
+                return sendJson(res, 200, await markNumberVerified(segments[1]));
+            }
         }
 
         throw new ApiError(404, "Endpoint not found");

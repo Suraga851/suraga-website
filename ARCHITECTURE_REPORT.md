@@ -52,8 +52,10 @@ A **multi-stack monorepo** deploying three things in parallel:
 
 | # | Change | File | What it does |
 |---|---|---|---|
-| P1-2 | **Multi-region** | `vercel.json` | `regions: ["fra1"]` → `["fra1","sfo1","iad1","sin1"]`. Cuts TTFB by 200–400ms for Americas/Asia. |
+| P1-2 | **Multi-region** *(reverted)* | `vercel.json` | Was `["fra1","sfo1","iad1","sin1"]`; multi-region functions need a paid Vercel plan, so `vercel.json` is back to `regions: ["fra1"]`. |
 | P2-1 | **Responsive hero images** | `scripts/build-images.mjs` + `scripts/build-pages.mjs` | Build now generates 480w + 960w AVIF/WebP variants; `<picture>` now serves a responsive `srcset` + `sizes`. A phone now downloads the **6.8KB AVIF** instead of the full-res file. |
+
+> Update (Dec 2026): `api/_lib/verification.js` was split into `http.js`, `rateLimit.js`, `auth.js`, `phone.js`, `email.js`, `numbersRepo.js` and `textnowGuide.js`. See `DEPLOYMENT.md`.
 
 ### Build verification (run and passed)
 
