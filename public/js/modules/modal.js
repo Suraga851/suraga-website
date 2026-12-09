@@ -5,32 +5,41 @@ export const initPdfModal = ({ messages, clearFormStatus, isMenuOpen }) => {
     const pdfViewer = document.getElementById("pdf-viewer");
     const pdfTitle = document.getElementById("pdf-title");
     const pdfOpenExternal = document.getElementById("pdf-open-external");
+    const pdfDownload = document.getElementById("pdf-download");
 
     if (!modal || !closeModal || !pdfViewer || !pdfTitle) return;
 
     let lastFocusedElement = null;
     let loadFallbackTimer = null;
 
-    const shouldOpenDocDirectly = () =>
+    const getCurrentLang = () => (document.documentElement.lang === "ar" ? "ar" : "en");
+
+    // Self-hosted PDF.js viewer page: opens as HTML in a new tab so mobile browsers
+    // (Chrome, Safari, Firefox, Samsung Internet, Edge, in-app webviews) render the
+    // document inline instead of prompting a raw PDF download popup, while offering
+    // a built-in Download button inside the viewer toolbar.
+    const buildViewerUrl = (docName) => {
+        const params = new URLSearchParams({ doc: docName, lang: getCurrentLang() });
+        return new URL(`doc-viewer.html?${params.toString()}`, window.location.href).toString();
+    };
+
+    const shouldOpenInNewTabViewer = () =>
         window.matchMedia("(max-width: 767px)").matches ||
         window.matchMedia("(pointer: coarse)").matches;
 
-    const openDocumentDirectly = (docPath) => {
-        const absolutePath = new URL(docPath, window.location.href).toString();
-
+    const openInNewTab = (targetUrl) => {
         // Use an anchor-click approach: avoids popup blockers in mobile in-app
         // browsers (Soul, Instagram, etc.) which block window.open() but allow
         // navigation triggered by clicking a real <a> element during a user gesture.
         const anchor = document.createElement("a");
-        anchor.href = absolutePath;
+        anchor.href = targetUrl;
         anchor.target = "_blank";
         anchor.rel = "noopener noreferrer";
         anchor.style.display = "none";
         document.body.appendChild(anchor);
         anchor.click();
 
-        // Use setTimeout to ensure the navigation/download has time to start
-        // before removing the element from the DOM, which fixes issues in some browsers
+        // Keep anchor in DOM briefly so the navigation has time to start cleanly.
         setTimeout(() => {
             if (document.body.contains(anchor)) {
                 document.body.removeChild(anchor);
@@ -52,6 +61,10 @@ export const initPdfModal = ({ messages, clearFormStatus, isMenuOpen }) => {
         pdfViewer.removeAttribute("src");
         pdfViewer.removeAttribute("data-loaded");
         if (pdfOpenExternal) pdfOpenExternal.removeAttribute("href");
+        if (pdfDownload) {
+            pdfDownload.removeAttribute("href");
+            pdfDownload.removeAttribute("download");
+        }
         document.body.style.overflow = isMenuOpen() ? "hidden" : "auto";
         if (lastFocusedElement instanceof HTMLElement) {
             lastFocusedElement.focus();
@@ -60,18 +73,18 @@ export const initPdfModal = ({ messages, clearFormStatus, isMenuOpen }) => {
     };
 
     /**
-     * Some browsers (Mobile Safari, many in-app webviews) refuse to render a PDF
-     * inside an <iframe> and show a blank panel. If the iframe hasn't fired `load`
-     * within ~2.5s, fall back to opening the document in a new tab — and keep the
-     * modal open with the "Open" button visible so the user always has an escape.
+     * Some browsers refuse to render a PDF inside an <iframe> and show a blank
+     * panel. If the iframe hasn't fired `load` within ~2.5s, fall back to opening
+     * our self-hosted viewer page in a new tab — and keep the modal open with the
+     * "Open" and "Download" buttons visible.
      */
-    const armLoadFallback = (docPath, titleText) => {
+    const armLoadFallback = (viewerUrl) => {
         clearFallbackTimer();
         loadFallbackTimer = setTimeout(() => {
             const loaded = pdfViewer.getAttribute("data-loaded");
             if (!loaded && document.body.contains(pdfViewer)) {
-                console.warn("PDF iframe did not report load in time — opening in new tab.");
-                openDocumentDirectly(docPath);
+                console.warn("PDF iframe did not report load in time — opening in PDF viewer tab.");
+                openInNewTab(viewerUrl);
             }
         }, 2500);
     };
@@ -81,10 +94,11 @@ export const initPdfModal = ({ messages, clearFormStatus, isMenuOpen }) => {
         if (!docName) return;
 
         const docPath = `assets/docs/${docName}.pdf`;
+        const viewerUrl = buildViewerUrl(docName);
 
-        if (shouldOpenDocDirectly()) {
+        if (shouldOpenInNewTabViewer()) {
             clearFormStatus();
-            openDocumentDirectly(docPath);
+            openInNewTab(viewerUrl);
             return;
         }
 
@@ -95,14 +109,18 @@ export const initPdfModal = ({ messages, clearFormStatus, isMenuOpen }) => {
         clearFormStatus();
         pdfTitle.innerText = modalTitle;
         if (pdfOpenExternal) {
-            pdfOpenExternal.href = new URL(docPath, window.location.href).toString();
+            pdfOpenExternal.href = viewerUrl;
+        }
+        if (pdfDownload) {
+            pdfDownload.href = new URL(docPath, window.location.href).toString();
+            pdfDownload.setAttribute("download", `${docName}.pdf`);
         }
 
         // Mark not-loaded, set src, arm the fallback. The `load` handler below
         // flips data-loaded when the browser actually renders the PDF.
         pdfViewer.removeAttribute("data-loaded");
         pdfViewer.src = docPath;
-        armLoadFallback(docPath, modalTitle);
+        armLoadFallback(viewerUrl);
 
         modal.classList.remove("hidden");
         modal.setAttribute("aria-hidden", "false");

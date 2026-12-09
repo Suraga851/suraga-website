@@ -664,11 +664,17 @@ ${footerLinks(locale)}
             <div class="modal-header">
                 <h3 id="pdf-title" class="modal-title"></h3>
                 <div class="modal-header-actions">
+                    <a id="pdf-download" class="modal-open-btn" href="#" download aria-label="${escapeHtml(
+                        locale.aria.downloadDocument || "Download PDF"
+                    )}">
+                        <i class="fas fa-download"></i>
+                        <span>${escapeHtml(locale.portfolio.downloadText || "Download")}</span>
+                    </a>
                     <a id="pdf-open-external" class="modal-open-btn" href="#" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(
                         locale.aria.openInNewTab || "Open in new tab"
                     )}">
                         <i class="fas fa-external-link-alt"></i>
-                        <span>${escapeHtml(locale.contact.openInNewTab || "Open")}</span>
+                        <span>${escapeHtml(locale.portfolio.openText || "Open")}</span>
                     </a>
                     <button id="close-modal" class="modal-close" aria-label="${escapeHtml(
                         locale.aria.closeDocument
@@ -752,12 +758,133 @@ const renderRuntimeConfig = () =>
         4
     )}\n`;
 
+const buildDocCatalog = () => {
+    const catalog = {};
+    for (const item of localeMap.en.portfolio.items) {
+        catalog[item.doc] = { en: item.title, ar: item.title };
+    }
+    for (const item of localeMap.ar.portfolio.items) {
+        catalog[item.doc] = { ...(catalog[item.doc] || { en: item.title }), ar: item.title };
+    }
+    return catalog;
+};
+
+const renderDocViewerPage = () => {
+    const catalogJson = JSON.stringify(buildDocCatalog()).replaceAll("<", "\\u003c");
+    return `<!DOCTYPE html>
+<html lang="en" dir="ltr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#1e2126">
+    <title>Document Viewer — ${escapeHtml(siteConfig.brandName)}</title>
+    <link rel="icon" type="image/png" href="assets/images/favicon-32.png" sizes="32x32">
+    <link rel="stylesheet" href="__ASSET_VIEWER_CSS__">
+</head>
+
+<body data-worker="__PDF_WORKER_JS__">
+    <header class="viewer-toolbar" role="toolbar" aria-label="PDF viewer controls">
+        <div class="toolbar-group toolbar-left">
+            <button id="back-btn" class="tool-btn" type="button" aria-label="Back">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5"></path>
+                    <path d="M12 19l-7-7 7-7"></path>
+                </svg>
+            </button>
+            <h1 id="doc-title" class="doc-title">Document Viewer</h1>
+        </div>
+
+        <div class="toolbar-group toolbar-center">
+            <div class="page-pill">
+                <button id="prev-page" class="tool-btn" type="button" aria-label="Previous page" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M15 18l-6-6 6-6"></path>
+                    </svg>
+                </button>
+                <span class="page-counter" aria-live="polite"><span id="page-num">1</span> / <span id="page-count">—</span></span>
+                <button id="next-page" class="tool-btn" type="button" aria-label="Next page" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 18l6-6-6-6"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="toolbar-divider" aria-hidden="true"></div>
+
+            <div class="zoom-pill">
+                <button id="zoom-out" class="tool-btn" type="button" aria-label="Zoom out" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                    </svg>
+                </button>
+                <button id="zoom-reset" class="tool-btn zoom-label" type="button" aria-label="Fit to width">Fit</button>
+                <button id="zoom-in" class="tool-btn" type="button" aria-label="Zoom in" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="12" y1="5" x2="12" y2="19"></line>
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="toolbar-group toolbar-right">
+            <button id="print-btn" class="tool-btn" type="button" aria-label="Print">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                    <rect x="6" y="14" width="12" height="8"></rect>
+                </svg>
+            </button>
+            <a id="download-btn" class="tool-btn tool-btn-primary" href="#" download aria-label="Download">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span id="download-label" class="btn-label-desktop">Download</span>
+            </a>
+        </div>
+    </header>
+
+    <div id="progress-track" class="progress-track" aria-hidden="true">
+        <div id="progress-bar" class="progress-bar"></div>
+    </div>
+
+    <main id="viewer-stage" class="viewer-stage">
+        <div id="loading-box" class="viewer-status" role="status" aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="loading-text">Loading document...</p>
+        </div>
+
+        <div id="error-box" class="viewer-status" role="alert" hidden>
+            <p id="error-text">Could not render this document in the viewer.</p>
+            <div class="error-actions">
+                <button id="retry-btn" class="tool-btn error-btn" type="button">Retry</button>
+                <a id="error-download-btn" class="tool-btn tool-btn-primary" href="#" download>Download PDF</a>
+            </div>
+        </div>
+
+        <div id="pages-container" class="pages-container"></div>
+    </main>
+
+    <script type="application/json" id="doc-catalog">${catalogJson}</script>
+    <link rel="modulepreload" href="__ASSET_VIEWER_JS__">
+    <script type="module" src="__ASSET_VIEWER_JS__"></script>
+</body>
+
+</html>
+`;
+};
+
 const writeGeneratedFiles = async () => {
     const enPage = renderPage("en", localeMap.en);
     const arPage = renderPage("ar", localeMap.ar);
 
     await fs.writeFile(path.join(publicDir, "index.html"), enPage, "utf8");
     await fs.writeFile(path.join(publicDir, "ar.html"), arPage, "utf8");
+    await fs.writeFile(path.join(publicDir, "doc-viewer.html"), renderDocViewerPage(), "utf8");
     await fs.writeFile(path.join(publicDir, "robots.txt"), renderRobots(), "utf8");
     await fs.writeFile(path.join(publicDir, "sitemap.xml"), renderSitemap(), "utf8");
     await fs.writeFile(path.join(publicDir, "config.json"), renderRuntimeConfig(), "utf8");

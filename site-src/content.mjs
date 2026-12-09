@@ -46,7 +46,10 @@ export const locales = {
             goHome: "Go to home section",
             openMenu: "Open menu",
             closeMenu: "Close menu",
-            closeDocument: "Close document viewer"
+            closeDocument: "Close document viewer",
+            openInNewTab: "Open document in new tab",
+            downloadDocument: "Download PDF",
+            documentViewer: "Document viewer"
         },
         meta: {
             title: "Suraga Elzibaer | Learning Assistant in Dubai",
@@ -245,7 +248,9 @@ export const locales = {
                     type: "cert"
                 }
             ],
-            actionText: "View Document"
+            actionText: "View Document",
+            openText: "Open",
+            downloadText: "Download"
         },
         contact: {
             title: "Get In Touch",
@@ -291,7 +296,10 @@ export const locales = {
             goHome: "الانتقال إلى القسم الرئيسي",
             openMenu: "فتح القائمة",
             closeMenu: "إغلاق القائمة",
-            closeDocument: "إغلاق عارض المستند"
+            closeDocument: "إغلاق عارض المستند",
+            openInNewTab: "فتح المستند في علامة تبويب جديدة",
+            downloadDocument: "تحميل ملف PDF",
+            documentViewer: "عارض المستند"
         },
         meta: {
             title: "سراجا الزبير - مساعد تعليم | دبي",
@@ -483,7 +491,9 @@ export const locales = {
                     type: "cert"
                 }
             ],
-            actionText: "عرض المستند"
+            actionText: "عرض المستند",
+            openText: "فتح",
+            downloadText: "تحميل"
         },
         contact: {
             title: "تواصل معي",

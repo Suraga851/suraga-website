@@ -11,7 +11,7 @@
     "build:web": "node scripts/build-web-app.mjs",
     "build:compress": "node scripts/compress-assets.mjs",
     "build": "npm run build:pages && npm run build:images && npm run build:assets && npm run build:web && npm run build:compress",
-    "check:generated": "npm run build && git diff --exit-code -- public/index.html public/ar.html public/robots.txt public/sitemap.xml public/config.json public/assets/build",
+    "check:generated": "npm run build && git diff --exit-code -- public/index.html public/ar.html public/doc-viewer.html public/robots.txt public/sitemap.xml public/config.json public/assets/build",
     "check:js": "node scripts/check-js-syntax.mjs",
     "check": "npm run check:generated && npm run check:js",
     "test:smoke": "playwright test",
@@ -25,6 +25,7 @@
     "@playwright/test": "^1.51.0",
     "esbuild": "^0.27.3",
     "http-server": "^14.1.1",
+    "pdfjs-dist": "^6.5.438",
     "sharp": "^0.34.5"
   },
   "dependencies": {
