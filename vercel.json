@@ -148,6 +148,10 @@
       "destination": "/api/health"
     },
     {
+      "source": "/api/verification",
+      "destination": "/api/verification/index"
+    },
+    {
       "source": "/suraga-pitch-deck/:path*",
       "destination": "/suraga-pitch-deck/index.html"
     },

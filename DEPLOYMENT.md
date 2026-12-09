@@ -104,7 +104,7 @@ Free-tier caveat as of April 8, 2026:
 }
 ```
 
-Contact form submissions are handled by the Vercel `/api/contact` function, which sends email via Resend. Set `RESEND_API_KEY` (and optionally `CONTACT_EMAIL`) in Vercel; on production the endpoint returns a 500 when the key is missing.
+Contact form submissions are handled by the Vercel `/api/contact` function, which sends email via Resend. Set `RESEND_API_KEY` (and optionally `CONTACT_EMAIL`) in Vercel; on production the endpoint returns a 503 when the key is missing.
 
 To change the endpoint, update `site-src/content.mjs` (`siteConfig.contactEndpointDefault`) and rebuild.
 

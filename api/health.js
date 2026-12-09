@@ -16,9 +16,9 @@ export default async function handler(req, res) {
 
     try {
         if (dbConfigured) {
-            // Load `pg` only when a database is actually configured.
-            const { ensureDatabaseReady } = await import("./_lib/numbersRepo.js");
-            await ensureDatabaseReady();
+            // Load `pg` only when a database is actually configured, and run a live ping.
+            const { pingDatabase } = await import("./_lib/numbersRepo.js");
+            await pingDatabase();
         }
 
         if (req.method === "HEAD") {

@@ -15,15 +15,57 @@ pub struct AppState {
     pub db: Database,
     pub frontend_origin: String,
     pub api_key: String,
-    pub rate_limiter: crate::RateLimiter,
+    pub validate_limiter: crate::RateLimiter,
+    pub protected_limiter: crate::RateLimiter,
 }
 
 use crate::db::Database;
 
 // ── Health check ──
 
-pub async fn health() -> &'static str {
-    "ok"
+pub async fn health(State(state): State<AppState>) -> AppResult<&'static str> {
+    if let Err(err) = state.db.ping().await {
+        tracing::error!(error = %err, "Health check database ping failed");
+        return Err(AppError::ServiceUnavailable(
+            "Verification database is unavailable".into(),
+        ));
+    }
+    Ok("ok")
+}
+
+// ── Index & API 404 fallback ──
+
+pub async fn api_index() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "service": "suraga-verification-api",
+        "endpoints": [
+            "GET /api/verification/textnow-guide",
+            "POST /api/verification/validate { phone, country? }",
+            "GET /api/verification/validate?phone=%2B12125550123[&country=US]",
+            "GET /api/verification/numbers?limit=20&offset=0 (x-api-key)",
+            "POST /api/verification/numbers (x-api-key)",
+            "GET /api/verification/numbers/:id (x-api-key)",
+            "POST /api/verification/numbers/:id/verify (x-api-key)",
+            "DELETE /api/verification/numbers/:id (x-api-key)"
+        ]
+    }))
+}
+
+pub async fn api_not_found() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({ "error": "Endpoint not found" })),
+    )
+        .into_response()
+}
+
+fn validate_positive_id(id: i64) -> AppResult<i64> {
+    if id < 1 {
+        return Err(AppError::Validation(
+            "Number id must be a positive integer".into(),
+        ));
+    }
+    Ok(id)
 }
 
 // ── Verification handlers ──
@@ -68,6 +110,7 @@ pub async fn get_number(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Json<PhoneNumber>> {
+    let id = validate_positive_id(id)?;
     let number = state
         .db
         .get_number(id)
@@ -146,6 +189,7 @@ pub async fn mark_verified(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Json<PhoneNumber>> {
+    let id = validate_positive_id(id)?;
     let number = state
         .db
         .mark_verified(id)
@@ -158,6 +202,7 @@ pub async fn delete_number(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
+    let id = validate_positive_id(id)?;
     let deleted = state.db.delete_number(id).await?;
     if deleted {
         Ok(StatusCode::NO_CONTENT)

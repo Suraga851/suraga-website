@@ -27,7 +27,12 @@ function call(handler, { method = "GET", url = "/", body, headers = {} } = {}) {
     const req = new EventEmitter();
     req.method = method;
     req.url = url;
-    req.headers = { host: "localhost", "x-real-ip": `10.0.0.${++ipCounter}`, ...headers };
+    req.headers = {
+        host: "localhost",
+        "x-real-ip": `10.0.0.${++ipCounter}`,
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...headers
+    };
     if (body !== undefined) req.body = body;
 
     return new Promise((resolve) => {
@@ -101,23 +106,61 @@ describe("email verification (DNS MX)", () => {
     const fakeResolver = (zones) => ({
         resolveMx: async (d) => zones[d]?.mx ?? Promise.reject(Object.assign(new Error(), { code: "ENOTFOUND" })),
         resolve4: async (d) => zones[d]?.a ?? Promise.reject(Object.assign(new Error(), { code: "ENODATA" })),
-        resolve6: async () => Promise.reject(Object.assign(new Error(), { code: "ENODATA" }))
+        resolve6: async (d) => zones[d]?.aaaa ?? Promise.reject(Object.assign(new Error(), { code: "ENODATA" }))
     });
 
-    test("accepts domains with MX or A records, rejects missing and null-MX domains", async () => {
+    test("accepts domains with routable MX or public A/AAAA, rejects missing, null-MX, and private-IP domains", async () => {
         const prev = process.env.EMAIL_MX_CHECK;
         delete process.env.EMAIL_MX_CHECK;
         try {
             const resolver = fakeResolver({
                 "gmail.com": { mx: [{ exchange: "gmail-smtp-in.l.google.com", priority: 5 }] },
-                "a-only.test": { mx: [], a: ["192.0.2.1"] },
-                "nullmx.test": { mx: [{ exchange: ".", priority: 0 }] }
+                "a-only.test": { mx: [], a: ["93.184.216.34"] },
+                "aaaa-only.test": { mx: [], a: [], aaaa: ["2606:2800:220:1:248:1893:25c8:1946"] },
+                "loopback.test": { mx: [], a: ["127.0.0.1"], aaaa: ["::1"] },
+                "private.test": { mx: [], a: ["10.0.0.5", "192.168.1.1"], aaaa: ["fc00::1"] },
+                "nullmx.test": { mx: [{ exchange: ".", priority: 0 }] },
+                "localmx.test": { mx: [{ exchange: "localhost", priority: 5 }] }
             });
             assert.equal((await verifyEmailAddress("me@gmail.com", { resolver })).ok, true);
             assert.equal((await verifyEmailAddress("me@a-only.test", { resolver })).ok, true);
+            assert.equal((await verifyEmailAddress("me@aaaa-only.test", { resolver })).ok, true);
+            assert.equal((await verifyEmailAddress("me@loopback.test", { resolver })).ok, false);
+            assert.equal((await verifyEmailAddress("me@private.test", { resolver })).ok, false);
             assert.equal((await verifyEmailAddress("me@nullmx.test", { resolver })).ok, false);
+            assert.equal((await verifyEmailAddress("me@localmx.test", { resolver })).ok, false);
             assert.equal((await verifyEmailAddress("me@gmial.con", { resolver })).ok, false);
-            assert.equal((await verifyEmailAddress("not-an-email", { resolver })).ok, false);
+        } finally {
+            process.env.EMAIL_MX_CHECK = prev;
+        }
+    });
+
+    test("rejects malformed, oversized, mailto-injection, and reserved-TLD addresses before DNS", async () => {
+        let dnsCalled = false;
+        const resolver = {
+            resolveMx: async () => {
+                dnsCalled = true;
+                return [];
+            }
+        };
+        const prev = process.env.EMAIL_MX_CHECK;
+        delete process.env.EMAIL_MX_CHECK;
+        try {
+            for (const bad of [
+                "not-an-email",
+                "a?body=phish@gmail.com",
+                "a&cc=evil@gmail.com",
+                "a<b@gmail.com",
+                "a\0b@gmail.com",
+                "..dots@gmail.com",
+                `${"a".repeat(65)}@gmail.com`,
+                `a@${"b".repeat(250)}.com`,
+                "user@host.local",
+                "user@app.localhost"
+            ]) {
+                assert.equal((await verifyEmailAddress(bad, { resolver })).ok, false, bad);
+            }
+            assert.equal(dnsCalled, false);
         } finally {
             process.env.EMAIL_MX_CHECK = prev;
         }
@@ -207,6 +250,35 @@ describe("POST /api/contact", () => {
         }
     });
 
+    test("blocks cross-site CSRF via Origin check (403) and non-JSON Content-Type (415)", async () => {
+        // Untrusted Origin rejected
+        const badOrigin = await call(contact, {
+            method: "POST",
+            body: valid,
+            headers: { origin: "https://evil.example" }
+        });
+        assert.equal(badOrigin.status, 403);
+
+        // Same-origin preview deployment allowed
+        const previewOrigin = await call(contact, {
+            method: "POST",
+            body: valid,
+            headers: {
+                host: "suraga-preview.vercel.app",
+                origin: "https://suraga-preview.vercel.app"
+            }
+        });
+        assert.equal(previewOrigin.status, 200);
+
+        // CORS simple-request text/plain rejected with 415
+        const plain = await call(contact, {
+            method: "POST",
+            body: JSON.stringify(valid),
+            headers: { "content-type": "text/plain" }
+        });
+        assert.equal(plain.status, 415);
+    });
+
     test("escapes HTML, strips header newlines, and forwards to Resend", async () => {
         const origFetch = globalThis.fetch;
         process.env.RESEND_API_KEY = "re_test_123";
@@ -270,10 +342,13 @@ describe("POST /api/contact", () => {
         assert.equal((await call(contact, { method: "POST", body: valid, headers })).status, 429);
     });
 
-    test("fails loudly in production when the email provider is not configured", async () => {
+    test("fails with generic 503 in production without disclosing env var names", async () => {
         process.env.VERCEL_ENV = "production";
         try {
-            assert.equal((await call(contact, { method: "POST", body: valid })).status, 500);
+            const r = await call(contact, { method: "POST", body: valid });
+            assert.equal(r.status, 503);
+            assert.equal(r.json.error.includes("RESEND_API_KEY"), false);
+            assert.equal(r.json.error.includes("Vercel"), false);
         } finally {
             delete process.env.VERCEL_ENV;
         }
@@ -281,21 +356,28 @@ describe("POST /api/contact", () => {
 });
 
 describe("GET /api/health", () => {
-    test("returns ok without a database", async () => {
+    test("returns ok without a database and emits Vary: Origin", async () => {
         const r = await call(health);
         assert.equal(r.status, 200);
         assert.deepEqual(r.json, { status: "ok", database: "not_configured" });
+        assert.equal(r.headers.vary, "Origin");
     });
 });
 
 describe("/api/verification", () => {
     const url = (p) => `/api/verification${p}`;
 
-    test("index, guide, and CORS preflight work", async () => {
+    test("index, /index rewrite, guide, malformed host resilience, and CORS preflight work", async () => {
         assert.equal((await call(verification, { url: url("") })).status, 200);
-        const guide = await call(verification, { url: url("/textnow-guide") });
-        assert.equal(guide.status, 200);
-        assert.equal(guide.json.steps.length, 7);
+        assert.equal((await call(verification, { url: url("/index") })).status, 200);
+
+        // Malformed x-forwarded-host must not throw Invalid URL
+        const badHost = await call(verification, {
+            url: url("/textnow-guide"),
+            headers: { "x-forwarded-host": "bad host:99999, other.example" }
+        });
+        assert.equal(badHost.status, 200);
+        assert.equal(badHost.json.steps.length, 7);
 
         const preflight = await call(verification, {
             method: "OPTIONS",
@@ -303,6 +385,8 @@ describe("/api/verification", () => {
             headers: { origin: "https://suraga-website.vercel.app" }
         });
         assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers["cache-control"], "no-store");
+        assert.equal(preflight.headers.vary, "Origin");
         assert.equal(preflight.headers["access-control-allow-headers"].includes("x-api-key"), true);
     });
 
@@ -321,12 +405,20 @@ describe("/api/verification", () => {
         assert.equal(postOk.json.valid, true);
         assert.equal(postOk.json.e164, "+249912345678");
 
+        const badOrigin = await call(verification, {
+            method: "POST",
+            url: url("/validate"),
+            body: { phone: "+12125550123" },
+            headers: { origin: "https://evil.example" }
+        });
+        assert.equal(badOrigin.status, 403);
+
         const bad = await call(verification, { url: url("/validate?phone=12345") });
         assert.equal(bad.status, 200);
         assert.equal(bad.json.valid, false);
     });
 
-    test("number endpoints require the API key (including reads)", async () => {
+    test("number endpoints require the API key (including reads) and reject whitespace-only server key", async () => {
         for (const [method, p] of [
             ["GET", "/numbers"],
             ["POST", "/numbers"],
@@ -334,11 +426,21 @@ describe("/api/verification", () => {
             ["DELETE", "/numbers/1"],
             ["POST", "/numbers/1/verify"]
         ]) {
-            const r = await call(verification, { method, url: url(p), body: {} });
+            const r = await call(verification, { method, url: url(p), body: method === "POST" ? {} : undefined });
             assert.equal(r.status, 401, `${method} ${p}`);
         }
         const wrong = await call(verification, { url: url("/numbers"), headers: { "x-api-key": "nope" } });
         assert.equal(wrong.status, 401);
+
+        const prev = process.env.API_KEY;
+        process.env.API_KEY = "   ";
+        try {
+            const misconf = await call(verification, { url: url("/numbers"), headers: { "x-api-key": "   " } });
+            assert.equal(misconf.status, 503);
+            assert.equal(misconf.json.error.includes("API_KEY"), false);
+        } finally {
+            process.env.API_KEY = prev;
+        }
     });
 
     test("rate limits before API key verification to stop brute-forcing", async () => {
@@ -359,9 +461,11 @@ describe("/api/verification", () => {
         assert.equal(r.status, 400);
     });
 
-    test("with a valid key but no database, returns 503", async () => {
+    test("with a valid key but no database, returns 503 without disclosing platform details", async () => {
         const r = await call(verification, { url: url("/numbers?limit=5"), headers: { "x-api-key": "test-key" } });
         assert.equal(r.status, 503);
+        assert.equal(r.json.error.includes("Vercel"), false);
+        assert.equal(r.json.error.includes("DATABASE_URL"), false);
     });
 
     test("unknown routes 404 and wrong methods 405", async () => {

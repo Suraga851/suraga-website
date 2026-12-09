@@ -2,6 +2,7 @@ import { verifyEmailAddress } from "./_lib/email.js";
 import {
     ApiError,
     applyCors,
+    enforceAllowedOrigin,
     getClientIp,
     handlePreflight,
     readJsonBody,
@@ -42,6 +43,8 @@ export default async function handler(req, res) {
     }
 
     try {
+        enforceAllowedOrigin(req);
+
         // Rate limit by client IP. Falls back gracefully to in-memory when Redis is unset.
         if (!(await isAllowed(`contact:${getClientIp(req)}`))) {
             throw new ApiError(429, "Too many submissions. Please try again later.");
@@ -113,7 +116,7 @@ ${cleanMessage}
             console.warn("Contact form submitted, but RESEND_API_KEY is not set.");
 
             if (process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview") {
-                throw new ApiError(500, "Server email configuration is missing. Please set RESEND_API_KEY in Vercel.");
+                throw new ApiError(503, "Contact service is temporarily unavailable.");
             }
             // In local dev without a key, succeed silently so the form still works for testing.
         } else {

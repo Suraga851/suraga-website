@@ -34,7 +34,8 @@ export function isDatabaseConfigured() {
 
 export async function ensureDatabaseReady() {
     if (!pool) {
-        throw new ApiError(503, "Verification database is not configured. Set DATABASE_URL in Vercel.");
+        console.error("Verification API misconfigured: DATABASE_URL is not set.");
+        throw new ApiError(503, "Verification database is not configured");
     }
 
     // Idempotent schema bootstrap, run at most once per warm instance. The UNIQUE
@@ -59,13 +60,19 @@ export async function ensureDatabaseReady() {
     await schemaReadyPromise;
 }
 
+/** Live connectivity check for /api/health (does not rely on cached warm-instance promises). */
+export async function pingDatabase() {
+    await ensureDatabaseReady();
+    await query("SELECT 1");
+}
+
 async function query(text, params) {
     try {
         return await pool.query(text, params);
     } catch (error) {
         if (isDatabaseUnavailableError(error)) {
             console.error(error);
-            throw new ApiError(503, "Verification database is unavailable. Check DATABASE_URL.");
+            throw new ApiError(503, "Verification database is unavailable");
         }
         throw error;
     }

@@ -2,6 +2,7 @@ import { requireApiKey } from "../_lib/auth.js";
 import {
     ApiError,
     applyCors,
+    enforceAllowedOrigin,
     getClientIp,
     getRequestUrl,
     handlePreflight,
@@ -61,14 +62,19 @@ export default async function handler(req, res) {
 
     applyCors(req, res);
 
-    const url = getRequestUrl(req);
-    const relativePath = url.pathname.startsWith(API_PREFIX) ? url.pathname.slice(API_PREFIX.length) : url.pathname;
-    const segments = relativePath.split("/").filter(Boolean);
-    const route = `${segments[0] ?? ""}/${segments.length}`;
-
     try {
+        if (req.method === "POST" || req.method === "DELETE") {
+            enforceAllowedOrigin(req);
+        }
+
+        const url = getRequestUrl(req);
+        const relativePath = url.pathname.startsWith(API_PREFIX) ? url.pathname.slice(API_PREFIX.length) : url.pathname;
+        const segments = relativePath.split("/").filter(Boolean);
+        const route = `${segments[0] ?? ""}/${segments.length}`;
+
         switch (route) {
-            case "/0": {
+            case "/0":
+            case "index/1": {
                 if (req.method !== "GET") return sendMethodNotAllowed(res, ["GET", "OPTIONS"]);
                 return sendJson(res, 200, { service: "suraga-verification-api", endpoints: ENDPOINTS });
             }

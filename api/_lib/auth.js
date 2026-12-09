@@ -8,8 +8,9 @@ const digest = (value) => createHash("sha256").update(String(value)).digest();
 export function requireApiKey(req) {
     const apiKey = process.env.API_KEY;
 
-    if (!apiKey) {
-        throw new ApiError(503, "API_KEY is not configured on the server");
+    if (!apiKey || !apiKey.trim()) {
+        console.error("Verification API misconfigured: API_KEY is not set.");
+        throw new ApiError(503, "Service temporarily unavailable");
     }
 
     const provided = req.headers["x-api-key"];

@@ -12,11 +12,13 @@ FROM debian:bookworm-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --no-create-home --uid 10001 app
 
 WORKDIR /app
 COPY --from=builder /app/target/release/suraga-website /usr/local/bin/suraga-website
 
+USER app
 ENV PORT=8080
 EXPOSE 8080
 

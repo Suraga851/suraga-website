@@ -12,8 +12,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
-tower-http = { version = "0.6", features = ["compression-gzip", "cors", "trace"] }
+tower-http = { version = "0.6", features = ["compression-gzip", "cors", "timeout", "trace"] }
 dashmap = "5.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 phonenumber = "0.3"
+sha2 = "0.10"
+subtle = "2.6"

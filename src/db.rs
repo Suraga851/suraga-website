@@ -1,4 +1,5 @@
 use sqlx::{postgres::PgPoolOptions, PgPool};
+use std::time::Duration;
 
 use crate::error::AppError;
 use crate::models::{PhoneNumber, PhoneNumberRow};
@@ -13,6 +14,8 @@ impl Database {
     pub async fn new(database_url: &str) -> Result<Self, AppError> {
         let pool = PgPoolOptions::new()
             .max_connections(5)
+            .acquire_timeout(Duration::from_secs(8))
+            .idle_timeout(Duration::from_secs(60))
             .connect(database_url)
             .await?;
 
@@ -36,10 +39,17 @@ impl Database {
         Ok(Self { pool })
     }
 
+    /// Lightweight live connectivity probe for /health.
+    pub async fn ping(&self) -> Result<(), AppError> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
     #[cfg(test)]
     pub fn connect_lazy_for_test() -> Self {
         let pool = PgPoolOptions::new()
-            .connect_lazy("postgres://localhost/suraga_test")
+            .acquire_timeout(Duration::from_millis(200))
+            .connect_lazy("postgres://127.0.0.1:1/suraga_test")
             .expect("valid lazy postgres URL");
         Self { pool }
     }
