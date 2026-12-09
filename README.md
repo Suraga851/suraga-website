@@ -54,6 +54,12 @@ Run static checks:
 npm run check
 ```
 
+Run API unit tests (Node, no DB/network needed) and Rust tests:
+```bash
+npm run test:api
+cargo test
+```
+
 Run smoke tests:
 ```bash
 npm run test:smoke

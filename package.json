@@ -15,7 +15,8 @@
     "check:js": "node scripts/check-js-syntax.mjs",
     "check": "npm run check:generated && npm run check:js",
     "test:smoke": "playwright test",
-    "sync": "npm run build && npx cap sync"
+    "sync": "npm run build && npx cap sync",
+    "test:api": "node --test \"tests/api/*.test.mjs\""
   },
   "devDependencies": {
     "@capacitor/android": "^8.3.1",
@@ -33,6 +34,7 @@
     "@capacitor/splash-screen": "^8.0.1",
     "@capacitor/status-bar": "^8.0.2",
     "@vercel/functions": "^3.4.3",
+    "libphonenumber-js": "^1.13.18",
     "pg": "^8.20.0"
   }
 }

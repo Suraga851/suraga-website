@@ -52,6 +52,33 @@ Vercel functions handle API routes directly (no rewrites needed):
 
 `vercel.json` rewrites route `/health` -> `/api/health` so uptime probes and the Render-side health check share one path. The same API is exposed by the Render Rust service (`src/main.rs`) at `/api/verification/*` and `/health`; both implementations read the shared Postgres database.
 
+Code layout (`api/_lib/`, not deployed as functions):
+- `http.js` — CORS, JSON helpers, client IP. `contact.js` imports only this, `email.js` and `rateLimit.js`, so it never loads `pg`.
+- `rateLimit.js` — in-memory sliding window (default), optional Upstash Redis.
+- `auth.js` — constant-time `x-api-key` check.
+- `phone.js` / `email.js` — free verification (see below).
+- `numbersRepo.js` — Postgres access for the numbers registry.
+
+### Verification (free, no signup, open source)
+
+- **Phone numbers**: [libphonenumber-js](https://gitlab.com/catamphetamine/libphonenumber-js) (MIT) on Vercel and the [`phonenumber`](https://crates.io/crates/phonenumber) crate (MIT/Apache-2.0) on Render — both ports of Google's libphonenumber. Runs offline: no API key, no quota, numbers never leave the server. Registrations are rejected unless valid and are stored in E.164 so formatting variants dedupe.
+- **Contact form email**: DNS MX lookup with Node's built-in resolver (falls back to A/AAAA, rejects RFC 7505 null-MX). Fails open if DNS is unreachable. Set `EMAIL_MX_CHECK=off` to disable.
+
+### Endpoints
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| GET | `/api/verification/textnow-guide` | public |
+| POST / GET | `/api/verification/validate` (`{ phone, country? }` or `?phone=%2B12125550123`) | public, rate limited |
+| GET | `/api/verification/numbers?limit=20&offset=0` | `x-api-key` |
+| POST | `/api/verification/numbers` `{ phone, country?, notes? }` | `x-api-key` |
+| GET / DELETE | `/api/verification/numbers/:id` | `x-api-key` |
+| POST | `/api/verification/numbers/:id/verify` | `x-api-key` |
+
+Environment: `API_KEY` and `DATABASE_URL` (numbers registry only), `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (optional — without them the free in-memory limiter is used).
+
+Tests: `npm run test:api` (Node, no network/DB needed) and `cargo test` (Rust).
+
 ## Optional Legacy Static Runtime
 
 Use `render.static.yaml` to create a new static service:
@@ -77,7 +104,7 @@ Free-tier caveat as of April 8, 2026:
 }
 ```
 
-Contact form submissions are handled by the Vercel `/api/contact` function, which sends email via Resend. Set `RESEND_API_KEY` (and optionally `CONTACT_EMAIL`) in Vercel; on production the endpoint returns a 500 when the key is missing.
+Contact form submissions are handled by the Vercel `/api/contact` function, which sends email via Resend. Set `RESEND_API_KEY` (and optionally `CONTACT_EMAIL`) in Vercel; on production the endpoint returns a 503 when the key is missing.
 
 To change the endpoint, update `site-src/content.mjs` (`siteConfig.contactEndpointDefault`) and rebuild.
 

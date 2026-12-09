@@ -1,12 +1,4 @@
-import {
-    applyCors,
-    ensureDatabaseReady,
-    handlePreflight,
-    isDatabaseConfigured,
-    sendErrorResponse,
-    sendJson,
-    sendMethodNotAllowed
-} from "./_lib/verification.js";
+import { applyCors, handlePreflight, sendErrorResponse, sendJson, sendMethodNotAllowed } from "./_lib/http.js";
 
 export default async function handler(req, res) {
     if (handlePreflight(req, res)) {
@@ -16,14 +8,17 @@ export default async function handler(req, res) {
     applyCors(req, res);
 
     if (!["GET", "HEAD"].includes(req.method)) {
-        sendMethodNotAllowed(res, ["GET", "HEAD"]);
+        sendMethodNotAllowed(res, ["GET", "HEAD", "OPTIONS"]);
         return;
     }
 
+    const dbConfigured = Boolean(process.env.DATABASE_URL || process.env.POSTGRES_URL);
+
     try {
-        const dbConfigured = isDatabaseConfigured();
         if (dbConfigured) {
-            await ensureDatabaseReady();
+            // Load `pg` only when a database is actually configured, and run a live ping.
+            const { pingDatabase } = await import("./_lib/numbersRepo.js");
+            await pingDatabase();
         }
 
         if (req.method === "HEAD") {

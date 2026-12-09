@@ -30,18 +30,13 @@ impl From<PhoneNumberRow> for PhoneNumber {
 
 // ── API models ──
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum NumberStatus {
+    #[default]
     Pending,
     Verified,
     Expired,
-}
-
-impl Default for NumberStatus {
-    fn default() -> Self {
-        Self::Pending
-    }
 }
 
 impl std::fmt::Display for NumberStatus {
@@ -79,7 +74,9 @@ pub struct PhoneNumber {
 #[derive(Debug, Deserialize)]
 pub struct RegisterRequest {
     pub phone: String,
-    pub country: String,
+    /// ISO 3166-1 alpha-2 hint; optional when `phone` is in +international format.
+    #[serde(default)]
+    pub country: Option<String>,
     pub notes: Option<String>,
 }
 
@@ -88,6 +85,9 @@ pub struct RegisterRequest {
 pub struct RegisterResponse {
     pub id: i64,
     pub phone: String,
+    pub country: String,
+    #[serde(rename = "type")]
+    pub number_type: Option<phonenumber::Type>,
     pub status: NumberStatus,
     pub message: String,
 }

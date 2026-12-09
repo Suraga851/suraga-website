@@ -15,15 +15,57 @@ pub struct AppState {
     pub db: Database,
     pub frontend_origin: String,
     pub api_key: String,
-    pub rate_limiter: crate::RateLimiter,
+    pub validate_limiter: crate::RateLimiter,
+    pub protected_limiter: crate::RateLimiter,
 }
 
 use crate::db::Database;
 
 // ── Health check ──
 
-pub async fn health() -> &'static str {
-    "ok"
+pub async fn health(State(state): State<AppState>) -> AppResult<&'static str> {
+    if let Err(err) = state.db.ping().await {
+        tracing::error!(error = %err, "Health check database ping failed");
+        return Err(AppError::ServiceUnavailable(
+            "Verification database is unavailable".into(),
+        ));
+    }
+    Ok("ok")
+}
+
+// ── Index & API 404 fallback ──
+
+pub async fn api_index() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "service": "suraga-verification-api",
+        "endpoints": [
+            "GET /api/verification/textnow-guide",
+            "POST /api/verification/validate { phone, country? }",
+            "GET /api/verification/validate?phone=%2B12125550123[&country=US]",
+            "GET /api/verification/numbers?limit=20&offset=0 (x-api-key)",
+            "POST /api/verification/numbers (x-api-key)",
+            "GET /api/verification/numbers/:id (x-api-key)",
+            "POST /api/verification/numbers/:id/verify (x-api-key)",
+            "DELETE /api/verification/numbers/:id (x-api-key)"
+        ]
+    }))
+}
+
+pub async fn api_not_found() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({ "error": "Endpoint not found" })),
+    )
+        .into_response()
+}
+
+fn validate_positive_id(id: i64) -> AppResult<i64> {
+    if id < 1 {
+        return Err(AppError::Validation(
+            "Number id must be a positive integer".into(),
+        ));
+    }
+    Ok(id)
 }
 
 // ── Verification handlers ──
@@ -68,6 +110,7 @@ pub async fn get_number(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Json<PhoneNumber>> {
+    let id = validate_positive_id(id)?;
     let number = state
         .db
         .get_number(id)
@@ -80,64 +123,78 @@ pub async fn register_number(
     State(state): State<AppState>,
     Json(req): Json<RegisterRequest>,
 ) -> AppResult<(StatusCode, Json<RegisterResponse>)> {
-    let phone = req.phone.trim();
-    if phone.len() < 7 {
-        return Err(AppError::Validation(
-            "Phone number must be at least 7 characters".into(),
-        ));
-    }
+    // Validate country hint (ISO 3166-1 alpha-2), then verify the number with
+    // libphonenumber and store it in E.164 so formatting variants dedupe.
+    let country_hint = req.country.as_deref();
+    crate::phone::parse_country(country_hint).map_err(AppError::Validation)?;
 
-    // Basic phone format validation (digits, +, spaces, dashes, parentheses)
-    if !phone.chars().all(|c| c.is_ascii_digit() || c == '+' || c == ' ' || c == '-' || c == '(' || c == ')') {
+    let check = crate::phone::verify(&req.phone, country_hint);
+    if !check.valid {
         return Err(AppError::Validation(
-            "Phone number contains invalid characters".into(),
+            check
+                .reason
+                .unwrap_or_else(|| "Phone number is not valid".into()),
         ));
     }
-
-    // Validate country code (ISO 3166-1 alpha-2)
-    let country = req.country.trim().to_uppercase();
-    if country.len() != 2 || !country.chars().all(|c| c.is_ascii_uppercase()) {
-        return Err(AppError::Validation(
-            "Country must be a valid 2-letter ISO code".into(),
-        ));
-    }
+    let phone = check.e164.unwrap_or_default();
+    let country = check
+        .country
+        .or_else(|| country_hint.map(|c| c.trim().to_ascii_uppercase()))
+        .unwrap_or_else(|| "ZZ".into());
 
     // Limit notes length
-    let notes = req.notes.as_deref().map(|n| n.trim()).filter(|n| !n.is_empty());
+    let notes = req
+        .notes
+        .as_deref()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty());
     if let Some(n) = notes {
-        if n.len() > 500 {
+        if n.chars().count() > 500 {
             return Err(AppError::Validation(
                 "Notes must be 500 characters or less".into(),
             ));
         }
     }
 
-    if state.db.get_by_phone(&phone).await?.is_some() {
-        return Err(AppError::Conflict(
-            "Phone number already registered".into(),
-        ));
-    }
-
-    let number = state
-        .db
-        .register_number(&phone, &country, notes)
-        .await?;
+    let number = state.db.register_number(&phone, &country, notes).await?;
 
     Ok((
         StatusCode::CREATED,
         Json(RegisterResponse {
             id: number.id,
             phone: number.phone,
+            country: number.country,
+            number_type: check.number_type,
             status: number.status,
             message: "Number registered successfully".into(),
         }),
     ))
 }
 
+#[derive(serde::Deserialize)]
+pub struct ValidateInput {
+    #[serde(default)]
+    pub phone: String,
+    pub country: Option<String>,
+}
+
+/// Public, offline phone verification (GET query) — no database, no API key.
+pub async fn validate_number(Query(query): Query<ValidateInput>) -> Json<crate::phone::PhoneCheck> {
+    Json(crate::phone::verify(&query.phone, query.country.as_deref()))
+}
+
+/// Public, offline phone verification (POST JSON) — avoids PII in URLs/logs and %2B encoding.
+pub async fn validate_number_post(
+    Json(body): Json<ValidateInput>,
+) -> Json<crate::phone::PhoneCheck> {
+    Json(crate::phone::verify(&body.phone, body.country.as_deref()))
+}
+
 pub async fn mark_verified(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Json<PhoneNumber>> {
+    let id = validate_positive_id(id)?;
     let number = state
         .db
         .mark_verified(id)
@@ -150,6 +207,7 @@ pub async fn delete_number(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
+    let id = validate_positive_id(id)?;
     let deleted = state.db.delete_number(id).await?;
     if deleted {
         Ok(StatusCode::NO_CONTENT)

@@ -25,7 +25,7 @@ Keep one production stack and one source of truth for content while preserving a
 ## Operational Endpoints
 
 - `GET /health`: health probe.
-- `GET /api/verification/*`: numbers CRUD + textnow-guide.
+- `GET /api/verification/*`: textnow-guide, offline phone `validate` (libphonenumber), and API-key-protected numbers CRUD. See `DEPLOYMENT.md`.
 
 ## Maintainability Rules
 
