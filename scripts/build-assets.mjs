@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,11 +8,21 @@ const currentFile = fileURLToPath(import.meta.url);
 const rootDir = path.resolve(path.dirname(currentFile), "..");
 const publicDir = path.join(rootDir, "public");
 const outDir = path.join(publicDir, "assets", "build");
+const pdfWorkerSource = path.join(
+    rootDir,
+    "node_modules",
+    "pdfjs-dist",
+    "legacy",
+    "build",
+    "pdf.worker.min.mjs"
+);
 
 const entryPoints = {
     main: path.join(publicDir, "js", "main.js"),
     "styles-en": path.join(rootDir, "scripts", "entries", "styles-en.css"),
-    "styles-ar": path.join(rootDir, "scripts", "entries", "styles-ar.css")
+    "styles-ar": path.join(rootDir, "scripts", "entries", "styles-ar.css"),
+    "doc-viewer": path.join(publicDir, "js", "doc-viewer.js"),
+    "doc-viewer-styles": path.join(publicDir, "css", "doc-viewer.css")
 };
 
 const toPublicAssetPath = (absoluteFilePath) =>
@@ -33,6 +44,14 @@ const resolveOutputForEntry = (metafile, entryPath, extension) => {
     return toPublicAssetPath(absoluteOutputPath);
 };
 
+const copyFingerprintedPdfWorker = async () => {
+    const workerBytes = await fs.readFile(pdfWorkerSource);
+    const hash = createHash("sha256").update(workerBytes).digest("hex").slice(0, 8).toUpperCase();
+    const targetPath = path.join(outDir, `pdf.worker-${hash}.mjs`);
+    await fs.writeFile(targetPath, workerBytes);
+    return toPublicAssetPath(targetPath);
+};
+
 const writeManifest = async (manifest) => {
     const manifestPath = path.join(outDir, "manifest.json");
     await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
@@ -46,7 +65,7 @@ const minifyHtml = (html) => {
     const preserved = [];
     const protectedHtml = html.replace(
         /(<(?:pre|script|style|textarea)\b[^>]*>)([\s\S]*?)(<\/(?:pre|script|style|textarea)>)/gi,
-        (match, open, content, close) => {
+        (match) => {
             const idx = preserved.length;
             preserved.push(match);
             return `__PRESERVED_${idx}__`;
@@ -71,21 +90,49 @@ const minifyHtml = (html) => {
     return minified;
 };
 
-const rewriteHtmlBundles = async ({ jsBundlePath, cssEnBundlePath, cssArBundlePath }) => {
+const rewriteHtmlBundles = async ({
+    jsBundlePath,
+    cssEnBundlePath,
+    cssArBundlePath,
+    viewerJsPath,
+    viewerCssPath,
+    pdfWorkerPath
+}) => {
     const htmlFiles = [
-        { file: "index.html", cssBundlePath: cssEnBundlePath },
-        { file: "ar.html", cssBundlePath: cssArBundlePath }
+        {
+            file: "index.html",
+            replacements: {
+                __ASSET_JS__: jsBundlePath,
+                __ASSET_CSS__: cssEnBundlePath
+            }
+        },
+        {
+            file: "ar.html",
+            replacements: {
+                __ASSET_JS__: jsBundlePath,
+                __ASSET_CSS__: cssArBundlePath
+            }
+        },
+        {
+            file: "doc-viewer.html",
+            replacements: {
+                __ASSET_VIEWER_JS__: viewerJsPath,
+                __ASSET_VIEWER_CSS__: viewerCssPath,
+                __PDF_WORKER_JS__: pdfWorkerPath
+            }
+        }
     ];
 
     await Promise.all(
-        htmlFiles.map(async ({ file, cssBundlePath }) => {
+        htmlFiles.map(async ({ file, replacements }) => {
             const fullPath = path.join(publicDir, file);
             const html = await fs.readFile(fullPath, "utf8");
-            let rewritten = html
-                .replaceAll("__ASSET_JS__", jsBundlePath)
-                .replaceAll("__ASSET_CSS__", cssBundlePath);
+            let rewritten = html;
+            for (const [placeholder, value] of Object.entries(replacements)) {
+                rewritten = rewritten.replaceAll(placeholder, value);
+            }
 
-            if (rewritten.includes("__ASSET_")) {
+            if (rewritten.includes("__ASSET_") || rewritten.includes("__PDF_WORKER_")) {
                 throw new Error(`Unresolved asset placeholder in ${file}`);
             }
 
@@ -133,12 +180,25 @@ const run = async () => {
     const jsBundlePath = resolveOutputForEntry(result.metafile, entryPoints.main, ".js");
     const cssEnBundlePath = resolveOutputForEntry(result.metafile, entryPoints["styles-en"], ".css");
     const cssArBundlePath = resolveOutputForEntry(result.metafile, entryPoints["styles-ar"], ".css");
+    const viewerJsPath = resolveOutputForEntry(result.metafile, entryPoints["doc-viewer"], ".js");
+    const viewerCssPath = resolveOutputForEntry(result.metafile, entryPoints["doc-viewer-styles"], ".css");
+    const pdfWorkerPath = await copyFingerprintedPdfWorker();
 
-    await rewriteHtmlBundles({ jsBundlePath, cssEnBundlePath, cssArBundlePath });
+    await rewriteHtmlBundles({
+        jsBundlePath,
+        cssEnBundlePath,
+        cssArBundlePath,
+        viewerJsPath,
+        viewerCssPath,
+        pdfWorkerPath
+    });
     await writeManifest({
         js: jsBundlePath,
         cssEn: cssEnBundlePath,
-        cssAr: cssArBundlePath
+        cssAr: cssArBundlePath,
+        docViewerJs: viewerJsPath,
+        docViewerCss: viewerCssPath,
+        pdfWorker: pdfWorkerPath
     });
 
     console.log("Built optimized assets and rewrote HTML bundle references.");

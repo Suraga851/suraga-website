@@ -1,5 +1,8 @@
 {
-  "js": "/assets/build/main-OMRGO3S7.js",
+  "js": "/assets/build/main-A3JCR56I.js",
   "cssEn": "/assets/build/styles-en-RLXL2FIF.css",
-  "cssAr": "/assets/build/styles-ar-NLQ5LRGD.css"
+  "cssAr": "/assets/build/styles-ar-NLQ5LRGD.css",
+  "docViewerJs": "/assets/build/doc-viewer-XXZRE575.js",
+  "docViewerCss": "/assets/build/doc-viewer-styles-NNUQLQM3.css",
+  "pdfWorker": "/assets/build/pdf.worker-B4C8353D.mjs"
 }
